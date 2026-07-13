@@ -84,6 +84,15 @@ export default function AdminPage() {
     load();
   }
 
+  async function handleImpersonate(t) {
+    const res = await fetch(`/api/admin/impersonate/${t._id}`, { method: 'POST' });
+    if (res.ok) {
+      router.push('/');
+    } else {
+      showToast('Erro ao acessar tenant');
+    }
+  }
+
   async function logout() {
     await fetch('/api/auth', { method: 'DELETE' });
     router.push('/login');
@@ -156,6 +165,10 @@ export default function AdminPage() {
                   </div>
                 </div>
                 <div style={{ display: 'flex', gap: 8 }}>
+                  <button onClick={() => handleImpersonate(t)} style={{ background: 'rgba(99,102,241,0.1)', border: '1px solid rgba(99,102,241,0.35)', borderRadius: 8, padding: '7px 14px', color: '#6366f1', fontSize: 13, fontWeight: 600, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 5 }}>
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><polyline points="10 17 15 12 10 7"/><line x1="15" y1="12" x2="3" y2="12"/></svg>
+                    Acessar
+                  </button>
                   <button onClick={() => openEdit(t)} style={{ background: 'var(--bg-hover)', border: '1px solid var(--border-default)', borderRadius: 8, padding: '7px 14px', color: 'var(--text-secondary)', fontSize: 13, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 5 }}>
                     <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
                     Editar
