@@ -16,6 +16,7 @@ const DEFAULT_SETTINGS = {
 const EMPTY_FORM = {
   name: '', phone: '', address: '', product: '', total: '', installments: '',
   dueDay: '', interestRate: 10, startDate: '', notes: '', paidInstallments: '', entrada: '',
+  freeMode: false, reminderDay: '',
 };
 
 // ── Helpers ───────────────────────────────────────────────────────────────
@@ -133,6 +134,9 @@ export default function App() {
   const [sortOrder,  setSortOrder]  = useState('date');   // 'date' | 'alpha' // null | 'received' | 'overdue' | 'upcoming'
   // UX5: Form validation errors
   const [formErrors, setFormErrors] = useState({});
+  const [addInstModal, setAddInstModal] = useState(false);
+  const [addInstForm,  setAddInstForm]  = useState({ value: '', type: 'principal', dueDate: '', alreadyPaid: false, paidDate: '' });
+  const [addInstDebt,  setAddInstDebt]  = useState(null);
 
   const today = todayStr();
 
@@ -191,9 +195,11 @@ export default function App() {
     if (!f.phone?.trim())   errs.phone   = 'WhatsApp obrigatório';
     if (!isEdit) {
       // Campos financeiros só validados na criação
-      if (!f.total || parseFloat(f.total) <= 0)                           errs.total        = 'Valor deve ser maior que zero';
-      if (!f.installments || parseInt(f.installments) < 1)                errs.installments = 'Mínimo 1 parcela';
-      if (!f.dueDay || parseInt(f.dueDay) < 1 || parseInt(f.dueDay) > 28) errs.dueDay       = 'Entre 1 e 28';
+      if (!f.total || parseFloat(f.total) <= 0) errs.total = 'Valor deve ser maior que zero';
+      if (!f.freeMode) {
+        if (!f.installments || parseInt(f.installments) < 1)                errs.installments = 'Mínimo 1 parcela';
+        if (!f.dueDay || parseInt(f.dueDay) < 1 || parseInt(f.dueDay) > 28) errs.dueDay       = 'Entre 1 e 28';
+      }
       const _ent = parseFloat(f.entrada) || 0;
       const _tot = parseFloat(f.total)   || 0;
       if (_ent > 0 && _ent >= _tot) errs.entrada = 'Entrada deve ser menor que o valor total';
@@ -233,7 +239,7 @@ export default function App() {
       // Fix 2: PUT envia APENAS campos cadastrais — sem recalcular parcelas/juros
       const body = editId
         ? { name: f.name, phone: f.phone || '', address: f.address || '', product: f.product, notes: f.notes || '' }
-        : { ...f, total: parseFloat(f.total), installments: parseInt(f.installments), dueDay: parseInt(f.dueDay), paidInstallments: parseInt(f.paidInstallments) || 0 };
+        : { ...f, total: parseFloat(f.total), installments: parseInt(f.installments)||1, dueDay: parseInt(f.dueDay)||1, paidInstallments: parseInt(f.paidInstallments) || 0, freeMode: !!f.freeMode, reminderDay: parseInt(f.reminderDay)||null };
       const r = editId
         ? await api(`/api/debts/${editId}`, { method: 'PUT', body: JSON.stringify(body) })
         : await api('/api/debts', { method: 'POST', body: JSON.stringify(body) });
@@ -267,6 +273,33 @@ export default function App() {
       }
     } finally {
       setBtnLoading(b => ({...b, delete: false}));
+    }
+  }
+
+  // ── Parcela Manual (freeMode) ────────────────────────────────────────────
+  async function addManualInstallment() {
+    const { value, type, dueDate, alreadyPaid, paidDate } = addInstForm;
+    if (!value || parseFloat(value) <= 0) { toast('Informe o valor da parcela', 'danger', 'Erro'); return; }
+    if (!dueDate) { toast('Informe a data', 'danger', 'Erro'); return; }
+    setBtnLoading(b => ({ ...b, addInst: true }));
+    try {
+      const r = await api(`/api/debts/${addInstDebt.id}/installments`, {
+        method: 'POST',
+        body: JSON.stringify({ value: parseFloat(value), type, dueDate, alreadyPaid, paidDate: alreadyPaid ? (paidDate || dueDate) : null }),
+      });
+      if (r?.ok) {
+        const updated = await r.json();
+        setAddInstModal(false);
+        setAddInstForm({ value: '', type: 'principal', dueDate: '', alreadyPaid: false, paidDate: '' });
+        setSideDebt(updated);
+        fetchAll();
+        toast('Parcela adicionada!', 'success', 'Adicionado');
+      } else {
+        const e = await r.json().catch(() => ({}));
+        toast(e.error || 'Erro ao adicionar parcela', 'danger', 'Erro');
+      }
+    } finally {
+      setBtnLoading(b => ({ ...b, addInst: false }));
     }
   }
 
@@ -1585,7 +1618,7 @@ export default function App() {
       {/* ── SIDE PANEL: Detalhe da Dívida ─────────────────────── */}
       <div className={`side-panel-backdrop${sideDebt?' open':''}`} onClick={e => { if (e.target === e.currentTarget) setSideDebt(null); }}>
         <div className="side-panel">
-          {sideDebt && <DebtPanel debt={sideDebt} today={today} onClose={() => setSideDebt(null)} onEdit={d => { setSideDebt(null); setTimeout(()=>openEditDebt(d),300); }} onPay={openPayModal} onSkip={confirmSkipPayment} onDelete={d => { setSideDebt(null); setDelDebt(d); setDelModal(true); }} onWhatsApp={sendWhatsApp} />}
+          {sideDebt && <DebtPanel debt={sideDebt} today={today} onClose={() => setSideDebt(null)} onEdit={d => { setSideDebt(null); setTimeout(()=>openEditDebt(d),300); }} onPay={openPayModal} onSkip={confirmSkipPayment} onDelete={d => { setSideDebt(null); setDelDebt(d); setDelModal(true); }} onWhatsApp={sendWhatsApp} onAddInst={d => { setAddInstDebt(d); setAddInstForm({ value: '', type: 'principal', dueDate: today, alreadyPaid: false, paidDate: '' }); setAddInstModal(true); }} />}
         </div>
       </div>
 
@@ -1598,6 +1631,26 @@ export default function App() {
           </div>
         )}
         <div className="form-grid">
+          {!editId && (
+            <div className="form-group full-width" style={{marginBottom:4}}>
+              <button type="button"
+                onClick={() => setDebtForm(f => ({ ...f, freeMode: !f.freeMode, installments: '', dueDay: '', entrada: '' }))}
+                style={{
+                  display:'flex',alignItems:'center',gap:10,width:'100%',padding:'10px 14px',
+                  background: debtForm.freeMode ? 'rgba(99,102,241,.1)' : 'var(--bg-elevated)',
+                  border: `1px solid ${debtForm.freeMode ? 'rgba(99,102,241,.5)' : 'var(--border-default)'}`,
+                  borderRadius:10, cursor:'pointer', textAlign:'left',
+                }}>
+                <div style={{width:18,height:18,borderRadius:'50%',border:`2px solid ${debtForm.freeMode?'#6366f1':'var(--border-default)'}`,background:debtForm.freeMode?'#6366f1':'transparent',display:'flex',alignItems:'center',justifyContent:'center',flexShrink:0}}>
+                  {debtForm.freeMode && <div style={{width:6,height:6,borderRadius:'50%',background:'#fff'}}/>}
+                </div>
+                <div>
+                  <div style={{fontSize:13,fontWeight:600,color:debtForm.freeMode?'#6366f1':'var(--text-secondary)'}}>Parcelas Manuais</div>
+                  <div style={{fontSize:11,color:'var(--text-muted)'}}>Você adiciona cada parcela individualmente após criar a dívida</div>
+                </div>
+              </button>
+            </div>
+          )}
           <div className="form-group">
             <label className="form-label">Nome do Devedor <span>*</span></label>
             <input className={`form-control${formErrors.name ? ' input-error' : ''}`} type="text" placeholder="João Silva" value={debtForm.name||''} onChange={e=>{setDebtForm(f=>({...f,name:e.target.value}));if(formErrors.name)setFormErrors(fe=>({...fe,name:undefined}));}} />
@@ -1625,7 +1678,7 @@ export default function App() {
             </div>
             {formErrors.total && <span className="form-hint" style={{color:'var(--color-danger)'}}>{formErrors.total}</span>}
           </div>
-          {!editId && (
+          {!editId && !debtForm.freeMode && (
             <div className="form-group">
               <label className="form-label">Entrada <span style={{fontSize:11,fontWeight:400,color:'var(--text-muted)'}}>opcional</span></label>
               <div className="input-prefix-wrapper">
@@ -1648,12 +1701,14 @@ export default function App() {
               }
             </div>
           )}
-          <div className="form-group" style={editId?{opacity:.5,pointerEvents:'none'}:{}}>
-            <label className="form-label">Número de Parcelas {!editId && <span>*</span>}</label>
-            <input className={`form-control${formErrors.installments ? ' input-error' : ''}`} type="number" min="1" max="360" placeholder="1" value={debtForm.installments||''} disabled={!!editId} onChange={e=>{setDebtForm(f=>({...f,installments:e.target.value}));if(formErrors.installments)setFormErrors(fe=>({...fe,installments:undefined}));}} />
-            {formErrors.installments && <span className="form-hint" style={{color:'var(--color-danger)'}}>{formErrors.installments}</span>}
-          </div>
-          {!editId && (
+          {!debtForm.freeMode && (
+            <div className="form-group" style={editId?{opacity:.5,pointerEvents:'none'}:{}}>
+              <label className="form-label">Número de Parcelas {!editId && <span>*</span>}</label>
+              <input className={`form-control${formErrors.installments ? ' input-error' : ''}`} type="number" min="1" max="360" placeholder="1" value={debtForm.installments||''} disabled={!!editId} onChange={e=>{setDebtForm(f=>({...f,installments:e.target.value}));if(formErrors.installments)setFormErrors(fe=>({...fe,installments:undefined}));}} />
+              {formErrors.installments && <span className="form-hint" style={{color:'var(--color-danger)'}}>{formErrors.installments}</span>}
+            </div>
+          )}
+          {!editId && !debtForm.freeMode && (
             <div className="form-group">
               <label className="form-label">Parcelas já pagas</label>
               <input
@@ -1665,13 +1720,24 @@ export default function App() {
               <span className="form-hint">As primeiras N parcelas serão marcadas como pagas automaticamente</span>
             </div>
           )}
-          <div className="form-group" style={editId?{opacity:.5,pointerEvents:'none'}:{}}>
-            <label className="form-label">Dia de Vencimento {!editId && <span>*</span>}</label>
-            <input className={`form-control${formErrors.dueDay ? ' input-error' : ''}`} type="number" min="1" max="28" placeholder="10" value={debtForm.dueDay||''} disabled={!!editId} onChange={e=>{setDebtForm(f=>({...f,dueDay:e.target.value}));if(formErrors.dueDay)setFormErrors(fe=>({...fe,dueDay:undefined}));}} />
-            {formErrors.dueDay
-              ? <span className="form-hint" style={{color:'var(--color-danger)'}}>{formErrors.dueDay}</span>
-              : <span className="form-hint">Entre 1 e 28</span>}
-          </div>
+          {!debtForm.freeMode ? (
+            <div className="form-group" style={editId?{opacity:.5,pointerEvents:'none'}:{}}>
+              <label className="form-label">Dia de Vencimento {!editId && <span>*</span>}</label>
+              <input className={`form-control${formErrors.dueDay ? ' input-error' : ''}`} type="number" min="1" max="28" placeholder="10" value={debtForm.dueDay||''} disabled={!!editId} onChange={e=>{setDebtForm(f=>({...f,dueDay:e.target.value}));if(formErrors.dueDay)setFormErrors(fe=>({...fe,dueDay:undefined}));}} />
+              {formErrors.dueDay
+                ? <span className="form-hint" style={{color:'var(--color-danger)'}}>{formErrors.dueDay}</span>
+                : <span className="form-hint">Entre 1 e 28</span>}
+            </div>
+          ) : (
+            <div className="form-group">
+              <label className="form-label">Dia do lembrete <span style={{fontSize:11,fontWeight:400,color:'var(--text-muted)'}}>opcional</span></label>
+              <input className="form-control" type="number" min="1" max="28" placeholder="10"
+                value={debtForm.reminderDay||''}
+                onChange={e=>setDebtForm(f=>({...f,reminderDay:e.target.value}))}
+              />
+              <span className="form-hint">Dia do mês para lembrete de cobrança (1–28)</span>
+            </div>
+          )}
           <div className="form-group" style={editId?{opacity:.5,pointerEvents:'none'}:{}}>
             <label className="form-label">Juros por Atraso (%/mês)</label>
             <input className="form-control" type="number" min="0" max="100" step="0.1" value={debtForm.interestRate??10} disabled={!!editId} onChange={e=>setDebtForm(f=>({...f,interestRate:e.target.value}))} />
@@ -2077,6 +2143,76 @@ export default function App() {
         })()}
       </Modal>
 
+      {/* ── MODAL: Adicionar Parcela Manual ───────────────────────── */}
+      <Modal open={addInstModal} onClose={() => setAddInstModal(false)} title="Adicionar Parcela" subtitle={addInstDebt ? `${addInstDebt.name} — ${addInstDebt.product}` : ''} maxWidth={400}>
+        <div className="form-grid" style={{gap:12}}>
+          <div className="form-group full-width" style={{marginBottom:0}}>
+            <label className="form-label">Tipo da Parcela</label>
+            <div style={{display:'flex',gap:8}}>
+              {[['principal','Principal'],['interest','Juros']].map(([val,label])=>(
+                <button key={val} type="button"
+                  onClick={()=>setAddInstForm(f=>({...f,type:val}))}
+                  style={{flex:1,padding:'9px 0',borderRadius:8,fontWeight:600,fontSize:13,cursor:'pointer',
+                    background: addInstForm.type===val ? (val==='interest'?'rgba(245,158,11,.15)':'rgba(99,102,241,.12)') : 'var(--bg-elevated)',
+                    border: `1.5px solid ${addInstForm.type===val ? (val==='interest'?'rgba(245,158,11,.6)':'rgba(99,102,241,.6)') : 'var(--border-default)'}`,
+                    color: addInstForm.type===val ? (val==='interest'?'#b45309':'#4f46e5') : 'var(--text-muted)',
+                  }}>
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="form-group">
+            <label className="form-label">Valor (R$) <span>*</span></label>
+            <div className="input-prefix-wrapper">
+              <span className="input-prefix">R$</span>
+              <input className="form-control" type="number" min="0.01" step="0.01" placeholder="0,00"
+                value={addInstForm.value||''}
+                onChange={e=>setAddInstForm(f=>({...f,value:e.target.value}))}
+              />
+            </div>
+          </div>
+          <div className="form-group">
+            <label className="form-label">Data de Vencimento <span>*</span></label>
+            <input className="form-control" type="date"
+              value={addInstForm.dueDate||''}
+              onChange={e=>setAddInstForm(f=>({...f,dueDate:e.target.value}))}
+            />
+          </div>
+          <div className="form-group full-width" style={{marginBottom:0}}>
+            <button type="button"
+              onClick={()=>setAddInstForm(f=>({...f,alreadyPaid:!f.alreadyPaid}))}
+              style={{display:'flex',alignItems:'center',gap:10,width:'100%',padding:'10px 14px',
+                background: addInstForm.alreadyPaid?'rgba(16,185,129,.1)':'var(--bg-elevated)',
+                border:`1px solid ${addInstForm.alreadyPaid?'rgba(16,185,129,.4)':'var(--border-default)'}`,
+                borderRadius:10,cursor:'pointer',textAlign:'left'}}>
+              <div style={{width:18,height:18,borderRadius:'50%',border:`2px solid ${addInstForm.alreadyPaid?'var(--color-success)':'var(--border-default)'}`,background:addInstForm.alreadyPaid?'var(--color-success)':'transparent',display:'flex',alignItems:'center',justifyContent:'center',flexShrink:0}}>
+                {addInstForm.alreadyPaid && <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12"/></svg>}
+              </div>
+              <div>
+                <div style={{fontSize:13,fontWeight:600,color:addInstForm.alreadyPaid?'var(--color-success)':'var(--text-secondary)'}}>Já foi pago</div>
+                <div style={{fontSize:11,color:'var(--text-muted)'}}>Marca a parcela como paga imediatamente</div>
+              </div>
+            </button>
+          </div>
+          {addInstForm.alreadyPaid && (
+            <div className="form-group full-width" style={{marginBottom:0}}>
+              <label className="form-label">Data do Pagamento</label>
+              <input className="form-control" type="date"
+                value={addInstForm.paidDate||''}
+                onChange={e=>setAddInstForm(f=>({...f,paidDate:e.target.value}))}
+              />
+            </div>
+          )}
+        </div>
+        <div className="modal-footer">
+          <button className="btn btn-ghost" onClick={()=>setAddInstModal(false)} disabled={btnLoading.addInst}>Cancelar</button>
+          <button className="btn btn-primary" onClick={addManualInstallment} disabled={btnLoading.addInst}>
+            {btnLoading.addInst ? <><span className="spinner" style={{width:14,height:14,borderWidth:2,marginRight:6}}/>Salvando...</> : 'Adicionar'}
+          </button>
+        </div>
+      </Modal>
+
       {/* ── TOASTS ───────────────────────────────────────────────── */}
       <div className="toast-container">
         {toasts.map(t => (
@@ -2181,7 +2317,7 @@ function ActivityList({ items }) {
   );
 }
 
-function DebtPanel({ debt, today, onClose, onEdit, onPay, onSkip, onDelete, onWhatsApp }) {
+function DebtPanel({ debt, today, onClose, onEdit, onPay, onSkip, onDelete, onWhatsApp, onAddInst }) {
 
   const paid     = debt.installmentList?.filter(i=>['paid','partial','skipped'].includes(i.status)).length||0;
   const total    = debt.installmentList?.length||0;
@@ -2223,7 +2359,10 @@ function DebtPanel({ debt, today, onClose, onEdit, onPay, onSkip, onDelete, onWh
       <div className="side-panel-header">
         <div>
           <div className="modal-title">{debt.name}</div>
-          <div className="modal-subtitle">{debt.product}</div>
+          <div className="modal-subtitle" style={{display:'flex',alignItems:'center',gap:8}}>
+            {debt.product}
+            {debt.freeMode && <span style={{fontSize:10,fontWeight:700,color:'#6366f1',background:'rgba(99,102,241,.12)',border:'1px solid rgba(99,102,241,.3)',borderRadius:4,padding:'1px 6px',letterSpacing:.5}}>LIVRE</span>}
+          </div>
         </div>
         <div style={{display:'flex',gap:8,alignItems:'center'}}>
           <button className="btn btn-sm btn-ghost" onClick={() => onEdit(debt)}>Editar</button>
@@ -2304,6 +2443,12 @@ function DebtPanel({ debt, today, onClose, onEdit, onPay, onSkip, onDelete, onWh
               </button>
             ) : null;
           })()}
+          {debt.freeMode && (
+            <button className="btn btn-sm" onClick={() => onAddInst(debt)}
+              style={{flex:'0 0 auto',padding:'0 10px',background:'rgba(99,102,241,.1)',border:'1px solid rgba(99,102,241,.35)',color:'#6366f1',fontWeight:600}}>
+              + Parcela
+            </button>
+          )}
           <button className="btn btn-danger btn-sm" onClick={() => onDelete(debt)} style={{flex:'0 0 auto',padding:'0 10px'}}>
             🗑
           </button>
@@ -2340,6 +2485,15 @@ function DebtPanel({ debt, today, onClose, onEdit, onPay, onSkip, onDelete, onWh
                     {inst.isEntrada
                       ? <span style={{color:'var(--color-success)',letterSpacing:.8,fontSize:12}}>ENTRADA</span>
                       : `Parcela ${idx+1}`}
+                    {debt.freeMode && !inst.isEntrada && (
+                      <span style={{marginLeft:6,fontSize:10,fontWeight:700,padding:'1px 5px',borderRadius:4,
+                        background: inst.type==='interest' ? 'rgba(245,158,11,.15)' : 'rgba(99,102,241,.12)',
+                        color: inst.type==='interest' ? '#b45309' : '#4f46e5',
+                        border: `1px solid ${inst.type==='interest' ? 'rgba(245,158,11,.4)' : 'rgba(99,102,241,.3)'}`,
+                      }}>
+                        {inst.type==='interest' ? 'JUROS' : 'PRINCIPAL'}
+                      </span>
+                    )}
                     {isPartial && <span style={{color:'#f5a623',marginLeft:6,fontSize:11,fontWeight:400}}>• Pagamento Parcial</span>}
                     {isSkipped && <span style={{color:'var(--color-danger)',marginLeft:6,fontSize:11,fontWeight:400}}>• Não Pagou</span>}
                   </div>

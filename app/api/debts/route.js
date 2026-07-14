@@ -96,20 +96,54 @@ export async function POST(request) {
   const {
     name, phone, address, product, total, installments,
     dueDay, interestRate, notes, startDate, paidInstallments, entrada,
+    freeMode, reminderDay,
   } = body;
 
-  if (!name || !product || !total || !installments || !dueDay || !startDate) {
+  if (!name || !product || !total || !startDate) {
     return NextResponse.json({ error: 'Campos obrigatórios faltando' }, { status: 400 });
   }
   if (!phone || !String(phone).trim()) {
     return NextResponse.json({ error: 'Numero de WhatsApp e obrigatorio' }, { status: 400 });
   }
-  if (dueDay < 1 || dueDay > 28) {
-    return NextResponse.json({ error: 'Dia de vencimento deve ser entre 1 e 28' }, { status: 400 });
+  // freeMode não exige installments/dueDay
+  if (!freeMode) {
+    if (!installments || !dueDay)
+      return NextResponse.json({ error: 'Campos obrigatórios faltando' }, { status: 400 });
+    if (dueDay < 1 || dueDay > 28)
+      return NextResponse.json({ error: 'Dia de vencimento deve ser entre 1 e 28' }, { status: 400 });
   }
 
+  const totalVal = parseFloat(total);
+
+  // ── Modo Livre ────────────────────────────────────────────────
+  if (freeMode) {
+    const rd = parseInt(reminderDay) || null;
+    const debtData = {
+      tenant,
+      name, phone: phone || '', address: address || '', product,
+      total:        totalVal,
+      installments: 1,          // placeholder obrigatório pelo schema
+      dueDay:       rd || 1,    // usa reminderDay ou 1
+      interestRate: parseFloat(interestRate) || 0,
+      notes:        notes || '',
+      entrada:      0,
+      freeMode:     true,
+      reminderDay:  rd,
+      status:       'pending',
+      createdAt:    startDate,
+      installmentList: [],
+    };
+    const debt = await Debt.create(debtData);
+    await Activity.create({
+      tenant,
+      text: `Nova dívida livre: <strong>${name}</strong> - ${product} (R$ ${totalVal.toLocaleString('pt-BR', { minimumFractionDigits: 2 })})`,
+      type: 'info',
+    });
+    return NextResponse.json(debt.toJSON(), { status: 201 });
+  }
+
+  // ── Modo Normal ───────────────────────────────────────────────
   const entradaVal = parseFloat(entrada) || 0;
-  const totalVal   = parseFloat(total);
   if (entradaVal >= totalVal && entradaVal > 0) {
     return NextResponse.json({ error: 'Entrada deve ser menor que o valor total' }, { status: 400 });
   }
@@ -125,6 +159,7 @@ export async function POST(request) {
     interestRate: parseFloat(interestRate) || 10,
     notes:        notes || '',
     entrada:      entradaVal,
+    freeMode:     false,
     status:       paidCount >= totalInst ? 'paid' : 'pending',
     createdAt:    startDate,
     installmentList: [],
