@@ -10,7 +10,7 @@ function generateInstallments(debt, paidCount = 0) {
   const remaining  = parseFloat((debt.total - entradaVal).toFixed(2));
   const instValue  = parseFloat((remaining / debt.installments).toFixed(2));
   const startDate  = new Date(debt.createdAt + 'T00:00:00Z');
-  const startDay   = startDate.getUTCDate();
+  const todayDay   = new Date().getUTCDate(); // dia real do servidor (para regra de 1ª parcela)
   const createdStr = startDate.toISOString().slice(0, 10);
 
   // ── Parcela de ENTRADA (sempre paga, número 1) ───────────────────────
@@ -40,7 +40,7 @@ function generateInstallments(debt, paidCount = 0) {
   const offset   = hasEntrada ? 1 : 0; // offset de número para parcelas regulares
   const firstDue = new Date(Date.UTC(startDate.getUTCFullYear(), startDate.getUTCMonth(), debt.dueDay));
   if (firstDue.getUTCDate() !== debt.dueDay) firstDue.setUTCDate(0);
-  if (debt.dueDay <= startDay) {
+  if (debt.dueDay <= todayDay) { // dueDay <= hoje → 1ª parcela no mês seguinte
     firstDue.setUTCMonth(firstDue.getUTCMonth() + 1);
     firstDue.setUTCDate(debt.dueDay);
     if (firstDue.getUTCDate() !== debt.dueDay) firstDue.setUTCDate(0);
