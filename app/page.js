@@ -15,7 +15,7 @@ const DEFAULT_SETTINGS = {
 };
 const EMPTY_FORM = {
   name: '', phone: '', address: '', product: '', total: '', installments: '',
-  dueDay: '', interestRate: 10, startDate: '', notes: '', paidInstallments: '', entrada: '',
+  dueDay: '', interestRate: 10, startDate: '', notes: '', paidInstallments: '', entrada: '', cost: '',
   freeMode: false, reminderDay: '',
 };
 
@@ -284,7 +284,7 @@ export default function App() {
       // Fix 2: PUT envia APENAS campos cadastrais — sem recalcular parcelas/juros
       const body = editId
         ? { name: f.name, phone: f.phone || '', address: f.address || '', product: f.product, notes: f.notes || '' }
-        : { ...f, total: parseFloat(f.total), installments: parseInt(f.installments)||1, dueDay: parseInt(f.dueDay)||1, paidInstallments: parseInt(f.paidInstallments) || 0, freeMode: !!f.freeMode, reminderDay: parseInt(f.reminderDay)||null };
+        : { ...f, total: parseFloat(f.total), installments: parseInt(f.installments)||1, dueDay: parseInt(f.dueDay)||1, paidInstallments: parseInt(f.paidInstallments) || 0, freeMode: !!f.freeMode, reminderDay: parseInt(f.reminderDay)||null, cost: parseFloat(f.cost) || 0 };
       const r = editId
         ? await api(`/api/debts/${editId}`, { method: 'PUT', body: JSON.stringify(body) })
         : await api('/api/debts', { method: 'POST', body: JSON.stringify(body) });
@@ -1943,13 +1943,29 @@ export default function App() {
             <input className={`form-control${formErrors.product ? ' input-error' : ''}`} type="text" placeholder="Ex: Notebook Dell, Serviço de Design..." value={debtForm.product||''} onChange={e=>{setDebtForm(f=>({...f,product:e.target.value}));if(formErrors.product)setFormErrors(fe=>({...fe,product:undefined}));}} />
             {formErrors.product && <span className="form-hint" style={{color:'var(--color-danger)'}}>{formErrors.product}</span>}
           </div>
-          <div className="form-group">
-            <label className="form-label">Valor Total {!editId && <span>*</span>}</label>
-            <div className="input-prefix-wrapper" style={editId?{opacity:.5,pointerEvents:'none'}:{}}>
-              <span className="input-prefix">R$</span>
-              <input className={`form-control${formErrors.total ? ' input-error' : ''}`} type="number" min="0.01" step="0.01" placeholder="0,00" value={debtForm.total||''} disabled={!!editId} onChange={e=>{setDebtForm(f=>({...f,total:e.target.value}));if(formErrors.total)setFormErrors(fe=>({...fe,total:undefined}));}} />
+          <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:12}}>
+            <div className="form-group">
+              <label className="form-label">Valor Total {!editId && <span>*</span>}</label>
+              <div className="input-prefix-wrapper" style={editId?{opacity:.5,pointerEvents:'none'}:{}}>
+                <span className="input-prefix">R$</span>
+                <input className={`form-control${formErrors.total ? ' input-error' : ''}`} type="number" min="0.01" step="0.01" placeholder="0,00" value={debtForm.total||''} disabled={!!editId} onChange={e=>{setDebtForm(f=>({...f,total:e.target.value}));if(formErrors.total)setFormErrors(fe=>({...fe,total:undefined}));}} />
+              </div>
+              {formErrors.total && <span className="form-hint" style={{color:'var(--color-danger)'}}>{formErrors.total}</span>}
             </div>
-            {formErrors.total && <span className="form-hint" style={{color:'var(--color-danger)'}}>{formErrors.total}</span>}
+            <div className="form-group">
+              <label className="form-label">Custo <span style={{fontSize:11,fontWeight:400,color:'var(--text-muted)'}}>opcional</span></label>
+              <div className="input-prefix-wrapper" style={editId?{opacity:.5,pointerEvents:'none'}:{}}>
+                <span className="input-prefix">R$</span>
+                <input className="form-control" type="number" min="0" step="0.01" placeholder="0,00"
+                  value={debtForm.cost||''} disabled={!!editId}
+                  onChange={e => setDebtForm(f=>({...f,cost:e.target.value}))} />
+              </div>
+              {debtForm.cost && parseFloat(debtForm.cost) > 0 && debtForm.total && parseFloat(debtForm.total) > parseFloat(debtForm.cost) && (
+                <span className="form-hint" style={{color:'var(--color-success)'}}>
+                  Margem: R$ {(parseFloat(debtForm.total)-parseFloat(debtForm.cost)).toLocaleString('pt-BR',{minimumFractionDigits:2})}
+                </span>
+              )}
+            </div>
           </div>
           {!editId && !debtForm.freeMode && (
             <div className="form-group">

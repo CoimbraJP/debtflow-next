@@ -96,7 +96,7 @@ export async function POST(request) {
   const {
     name, phone, address, product, total, installments,
     dueDay, interestRate, notes, startDate, paidInstallments, entrada,
-    freeMode, reminderDay,
+    freeMode, reminderDay, cost,
   } = body;
 
   if (!name || !product || !total || !startDate) {
@@ -159,6 +159,7 @@ export async function POST(request) {
     interestRate: parseFloat(interestRate) || 10,
     notes:        notes || '',
     entrada:      entradaVal,
+    cost:         parseFloat(cost) || 0,
     freeMode:     false,
     status:       paidCount >= totalInst ? 'paid' : 'pending',
     createdAt:    startDate,
