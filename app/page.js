@@ -137,6 +137,7 @@ export default function App() {
   const [addInstModal, setAddInstModal] = useState(false);
   const [addInstForm,  setAddInstForm]  = useState({ value: '', type: 'principal', dueDate: '', alreadyPaid: false, paidDate: '' });
   const [addInstDebt,  setAddInstDebt]  = useState(null);
+  const [theme, setTheme] = useState('dark');
 
   const today = todayStr();
 
@@ -169,6 +170,20 @@ export default function App() {
 
   useEffect(() => { fetchAll(); }, [fetchAll]);
 
+  // ── Tema claro/escuro ────────────────────────────────────────────────────
+  useEffect(() => {
+    const saved = typeof window !== 'undefined' ? localStorage.getItem('df_theme') : null;
+    const t = saved === 'light' ? 'light' : 'dark';
+    setTheme(t);
+    document.documentElement.setAttribute('data-theme', t);
+  }, []);
+  function toggleTheme() {
+    const next = theme === 'dark' ? 'light' : 'dark';
+    setTheme(next);
+    document.documentElement.setAttribute('data-theme', next);
+    localStorage.setItem('df_theme', next);
+  }
+
   // ── Toast ───────────────────────────────────────────────────────────────
   function toast(msg, type = 'info', title = '') {
     const id = Date.now();
@@ -198,7 +213,8 @@ export default function App() {
       if (!f.total || parseFloat(f.total) <= 0) errs.total = 'Valor deve ser maior que zero';
       if (!f.freeMode) {
         if (!f.installments || parseInt(f.installments) < 1)                errs.installments = 'Mínimo 1 parcela';
-        if (!f.dueDay || parseInt(f.dueDay) < 1 || parseInt(f.dueDay) > 28) errs.dueDay       = 'Entre 1 e 28';
+        const _maxDay = new Date(new Date().getFullYear(), new Date().getMonth() + 1, 0).getDate();
+        if (!f.dueDay || parseInt(f.dueDay) < 1 || parseInt(f.dueDay) > _maxDay) errs.dueDay = `Entre 1 e ${_maxDay}`;
       }
       const _ent = parseFloat(f.entrada) || 0;
       const _tot = parseFloat(f.total)   || 0;
@@ -1059,6 +1075,12 @@ export default function App() {
                 onChange={e => setSearch(e.target.value)}
                 onKeyDown={e => { if (e.key === 'Enter' && search.trim()) setPage('debts'); }} />
             </div>
+            <button onClick={toggleTheme} title={theme === 'dark' ? 'Tema claro' : 'Tema escuro'} style={{background:'var(--bg-surface)',border:'1px solid var(--border-default)',borderRadius:'var(--radius-md)',padding:'8px 10px',color:'var(--text-secondary)',display:'flex',alignItems:'center',justifyContent:'center',cursor:'pointer',transition:'var(--transition-fast)'}}>
+              {theme === 'dark'
+                ? <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" width="18" height="18"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
+                : <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" width="18" height="18"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+              }
+            </button>
             <button className="btn btn-primary" onClick={openNewDebt}>
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
                 <line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>
@@ -1086,6 +1108,12 @@ export default function App() {
                   <span>{overdueCount}</span> vencidas
                 </div>
               )}
+              <button onClick={toggleTheme} title={theme === 'dark' ? 'Tema claro' : 'Tema escuro'} style={{background:'var(--bg-surface)',border:'1px solid var(--border-default)',borderRadius:'var(--radius-md)',padding:'7px 9px',color:'var(--text-secondary)',display:'flex',alignItems:'center',cursor:'pointer'}}>
+                {theme === 'dark'
+                  ? <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" width="16" height="16"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
+                  : <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" width="16" height="16"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+                }
+              </button>
               <button
                 className={`mobile-nav-toggle${mobileMenuOpen ? ' open' : ''}`}
                 onClick={() => setMobileMenuOpen(o => !o)}
@@ -1723,7 +1751,7 @@ export default function App() {
           {!debtForm.freeMode ? (
             <div className="form-group" style={editId?{opacity:.5,pointerEvents:'none'}:{}}>
               <label className="form-label">Dia de Vencimento {!editId && <span>*</span>}</label>
-              <input className={`form-control${formErrors.dueDay ? ' input-error' : ''}`} type="number" min="1" max="28" placeholder="10" value={debtForm.dueDay||''} disabled={!!editId} onChange={e=>{setDebtForm(f=>({...f,dueDay:e.target.value}));if(formErrors.dueDay)setFormErrors(fe=>({...fe,dueDay:undefined}));}} />
+              <input className={`form-control${formErrors.dueDay ? ' input-error' : ''}`} type="number" min="1" max={new Date(new Date().getFullYear(), new Date().getMonth() + 1, 0).getDate()} placeholder="10" value={debtForm.dueDay||''} disabled={!!editId} onChange={e=>{setDebtForm(f=>({...f,dueDay:e.target.value}));if(formErrors.dueDay)setFormErrors(fe=>({...fe,dueDay:undefined}));}} />
               {formErrors.dueDay
                 ? <span className="form-hint" style={{color:'var(--color-danger)'}}>{formErrors.dueDay}</span>
                 : <span className="form-hint">Entre 1 e 28</span>}

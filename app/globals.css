@@ -69,6 +69,45 @@
   --header-height: 64px;
 }
 
+/* ── LIGHT THEME ─────────────────────────────────────────────── */
+html[data-theme="light"] {
+  --bg-base:          #F0F2F8;
+  --bg-deeper:        #E2E6F0;
+  --bg-surface:       rgba(255, 255, 255, 0.75);
+  --bg-surface-hover: rgba(255, 255, 255, 0.95);
+  --bg-glass:         rgba(255, 255, 255, 0.72);
+  --bg-glass-strong:  rgba(255, 255, 255, 0.96);
+  --bg-input:         rgba(0, 0, 0, 0.05);
+  --bg-overlay:       rgba(240, 242, 248, 0.92);
+
+  --text-primary:   #1A1D2E;
+  --text-secondary: #4A5068;
+  --text-muted:     #8B92B0;
+  --text-on-color:  #FFFFFF;
+
+  --border-subtle:  rgba(0, 0, 0, 0.06);
+  --border-default: rgba(0, 0, 0, 0.12);
+  --border-strong:  rgba(0, 0, 0, 0.22);
+  --border-primary: rgba(108, 99, 255, 0.35);
+
+  --shadow-sm:              0 2px 8px  rgba(0,0,0,0.08);
+  --shadow-md:              0 4px 24px rgba(0,0,0,0.12);
+  --shadow-lg:              0 8px 48px rgba(0,0,0,0.15);
+  --shadow-glow-primary:    0 0 24px rgba(108,99,255,0.15);
+  --shadow-glow-accent:     0 0 24px rgba(0,212,170,0.12);
+  --shadow-glow-danger:     0 0 24px rgba(255,71,87,0.15);
+}
+
+html[data-theme="light"] body::before {
+  background-image:
+    linear-gradient(rgba(108,99,255,0.06) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(108,99,255,0.06) 1px, transparent 1px);
+}
+
+html[data-theme="light"] body::after {
+  background: radial-gradient(circle, rgba(108,99,255,0.06) 0%, transparent 70%);
+}
+
 /* ── RESET & BASE ───────────────────────────────────────────── */
 *, *::before, *::after {
   box-sizing: border-box;

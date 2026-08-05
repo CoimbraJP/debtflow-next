@@ -109,8 +109,8 @@ export async function POST(request) {
   if (!freeMode) {
     if (!installments || !dueDay)
       return NextResponse.json({ error: 'Campos obrigatórios faltando' }, { status: 400 });
-    if (dueDay < 1 || dueDay > 28)
-      return NextResponse.json({ error: 'Dia de vencimento deve ser entre 1 e 28' }, { status: 400 });
+    if (dueDay < 1 || dueDay > 31)
+      return NextResponse.json({ error: 'Dia de vencimento deve ser entre 1 e 31' }, { status: 400 });
   }
 
   const totalVal = parseFloat(total);
