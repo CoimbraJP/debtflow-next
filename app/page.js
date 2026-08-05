@@ -137,6 +137,10 @@ export default function App() {
   const [addInstModal, setAddInstModal] = useState(false);
   const [addInstForm,  setAddInstForm]  = useState({ value: '', type: 'principal', dueDate: '', alreadyPaid: false, paidDate: '' });
   const [addInstDebt,  setAddInstDebt]  = useState(null);
+  const [costModal,  setCostModal]  = useState(false);
+  const [costDebt,   setCostDebt]   = useState(null);
+  const [costValue,  setCostValue]  = useState('');
+  const [profitPeriod, setProfitPeriod] = useState('12');
   const [theme, setTheme] = useState('dark');
 
   const today = todayStr();
@@ -184,6 +188,30 @@ export default function App() {
     localStorage.setItem('df_theme', next);
   }
 
+  // ── Custo do produto ─────────────────────────────────────────────────────
+  async function saveCost() {
+    const v = parseFloat(costValue);
+    if (!v || v <= 0) { toast('Informe o custo', 'danger', 'Erro'); return; }
+    setBtnLoading(b => ({ ...b, addCost: true }));
+    try {
+      const r = await api(`/api/debts/${costDebt.id}/cost`, {
+        method: 'PATCH',
+        body: JSON.stringify({ cost: v }),
+      });
+      if (r?.ok) {
+        const updated = await r.json();
+        setCostModal(false);
+        setCostDebt(null);
+        setCostValue('');
+        setSideDebt(updated);
+        fetchAll();
+        toast('Custo salvo!', 'success', 'Salvo');
+      }
+    } finally {
+      setBtnLoading(b => ({ ...b, addCost: false }));
+    }
+  }
+
   // ── Toast ───────────────────────────────────────────────────────────────
   function toast(msg, type = 'info', title = '') {
     const id = Date.now();
@@ -197,6 +225,7 @@ export default function App() {
     debts:     { title: 'Dívidas',       subtitle: 'Gerenciar todas as dívidas' },
     calendar:  { title: 'Vencimentos',   subtitle: 'Calendário de cobranças' },
     activity:  { title: 'Atividade',     subtitle: 'Histórico de eventos' },
+    profits:   { title: 'Gestão de Lucros', subtitle: 'Análise financeira e rentabilidade' },
     settings:  { title: 'Configurações', subtitle: 'Preferências do sistema' },
   };
   function navigate(p) { setPage(p); setSidebarOpen(false); setMobileMenuOpen(false); }
@@ -1020,6 +1049,7 @@ export default function App() {
             { id:'debts',     label:'Dívidas',   icon: <><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></> },
             { id:'calendar',  label:'Vencimentos',icon: <><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></> },
             { id:'activity',  label:'Atividade', icon: <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/> },
+            { id:'profits',   label:'Gestão de Lucros', icon: <><path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></> },
           ].map(({ id, label, icon }) => (
             <div key={id} className={`nav-item${page===id?' active':''}`} onClick={() => navigate(id)}>
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">{icon}</svg>
@@ -1153,6 +1183,7 @@ export default function App() {
                 { id:'debts',     label:'Dívidas',     sub:'Gerenciar cobranças', icon:<><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></>, badge: overdueCount },
                 { id:'calendar',  label:'Vencimentos', sub:'Agenda de cobranças', icon:<><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></> },
                 { id:'activity',  label:'Atividade',   sub:'Histórico de ações', icon:<polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/> },
+                { id:'profits',   label:'Gestão de Lucros', sub:'Análise financeira', icon:<><path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></> },
                 { id:'settings',  label:'Configurações', sub:'Ajustes do sistema', icon:<><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></> },
               ].map(({ id, label, sub, icon, badge }) => (
                 <button key={id} className={`mobile-menu-item${page===id?' active':''}`} onClick={() => navigate(id)}>
@@ -1531,6 +1562,220 @@ export default function App() {
             </section>
           )}
 
+
+          {/* ══ GESTÃO DE LUCROS ════════════════════════════════════ */}
+          {page === 'profits' && (() => {
+            const allTracked = debts.filter(d => (d.cost || 0) > 0);
+            const months = parseInt(profitPeriod) || 0;
+            const cutoff  = months > 0
+              ? new Date(Date.now() - months * 30 * 24 * 3600 * 1000).toISOString().slice(0, 7)
+              : '0000-00';
+            const tracked = months > 0
+              ? allTracked.filter(d => (d.createdAt || '').slice(0, 7) >= cutoff)
+              : allTracked;
+
+            const fmtR = v => Number(v||0).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2});
+
+            // KPIs globais
+            let totalCost=0, totalSale=0, totalReceived=0, totalInterest=0;
+            tracked.forEach(d => {
+              totalCost += d.cost || 0;
+              totalSale += d.total || 0;
+              const insts = d.installmentList || [];
+              insts.forEach(i => {
+                if (i.status === 'paid' || i.status === 'partial') {
+                  totalReceived += i.paidAmount || i.value || 0;
+                  totalInterest += (i.lateInterestPaid || 0) + (i.carriedInterest || 0) + (i.manualInterest || 0);
+                }
+              });
+            });
+            const totalProfit = totalReceived - totalCost;
+            const roi = totalCost > 0 ? (totalProfit / totalCost * 100) : 0;
+            const margin = totalSale > 0 ? ((totalSale - totalCost) / totalSale * 100) : 0;
+
+            // Dados mensais para gráfico
+            const monthMap = {};
+            tracked.forEach(d => {
+              const mk = (d.createdAt || '').slice(0, 7);
+              if (mk >= '2000-01') {
+                if (!monthMap[mk]) monthMap[mk] = { capital: 0, receita: 0 };
+                monthMap[mk].capital += d.cost || 0;
+              }
+              (d.installmentList || []).forEach(i => {
+                if ((i.status === 'paid' || i.status === 'partial') && i.paidDate) {
+                  const pm = i.paidDate.slice(0, 7);
+                  if (!monthMap[pm]) monthMap[pm] = { capital: 0, receita: 0 };
+                  monthMap[pm].receita += i.paidAmount || i.value || 0;
+                }
+              });
+            });
+            const sortedMonths = Object.keys(monthMap).sort().slice(-12);
+            const maxVal = Math.max(1, ...sortedMonths.map(m => Math.max(monthMap[m].capital, monthMap[m].receita)));
+            const barW = 28, gap = 10, chartH = 140;
+            const chartW = sortedMonths.length * (barW * 2 + gap + 8);
+
+            function monthLabel(m) {
+              if (!m) return '';
+              const [y, mo] = m.split('-');
+              const names = ['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'];
+              return `${names[parseInt(mo)-1]}/${y.slice(2)}`;
+            }
+
+            return (
+              <section>
+                <div className="section-header">
+                  <div>
+                    <div className="section-title">Gestão de Lucros</div>
+                    <div className="section-subtitle">Análise financeira das vendas com custo cadastrado</div>
+                  </div>
+                  <div style={{display:'flex',gap:6}}>
+                    {[['3','3M'],['6','6M'],['12','12M'],['0','Tudo']].map(([v,l]) => (
+                      <button key={v} onClick={() => setProfitPeriod(v)}
+                        style={{padding:'5px 12px',borderRadius:'var(--radius-md)',border:'1px solid var(--border-default)',
+                          background: profitPeriod===v ? 'var(--color-primary)' : 'var(--bg-surface)',
+                          color: profitPeriod===v ? '#fff' : 'var(--text-secondary)',
+                          cursor:'pointer',fontSize:12,fontWeight:600}}>
+                        {l}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {tracked.length === 0 ? (
+                  <div className="table-container" style={{padding:48,textAlign:'center'}}>
+                    <div style={{fontSize:40,marginBottom:12}}>📊</div>
+                    <div style={{fontWeight:700,fontSize:16,marginBottom:6}}>Nenhuma venda com custo cadastrado</div>
+                    <div style={{color:'var(--text-muted)',fontSize:13}}>Abra o painel de um cliente e clique em <strong>ADICIONAR CUSTO</strong> para aparecer aqui.</div>
+                  </div>
+                ) : (
+                  <>
+                    {/* KPI cards */}
+                    <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(150px,1fr))',gap:12,padding:'0 24px 20px'}}>
+                      {[
+                        { label:'Capital Investido', val:`R$ ${fmtR(totalCost)}`,  color:'var(--color-warning)', icon:'💰' },
+                        { label:'Total Vendido',      val:`R$ ${fmtR(totalSale)}`,  color:'var(--color-primary)', icon:'🏷️' },
+                        { label:'Já Recebido',        val:`R$ ${fmtR(totalReceived)}`, color:'var(--color-accent)', icon:'✅' },
+                        { label:'Lucro Líquido',      val:`R$ ${fmtR(Math.max(0,totalProfit))}`, color:'var(--color-success)', icon:'📈' },
+                        { label:'Só de Juros',        val:`R$ ${fmtR(totalInterest)}`, color:'#a78bfa', icon:'⚡' },
+                        { label:'ROI',                val:`${roi.toFixed(1)}%`,    color: roi >= 0 ? 'var(--color-success)' : 'var(--color-danger)', icon:'🎯' },
+                      ].map(({label,val,color,icon}) => (
+                        <div key={label} style={{background:'var(--bg-surface)',border:'1px solid var(--border-subtle)',borderRadius:'var(--radius-lg)',padding:'16px 18px'}}>
+                          <div style={{fontSize:20,marginBottom:6}}>{icon}</div>
+                          <div style={{fontSize:11,color:'var(--text-muted)',marginBottom:4}}>{label}</div>
+                          <div style={{fontSize:15,fontWeight:800,color}}>{val}</div>
+                        </div>
+                      ))}
+                    </div>
+
+                    {/* Gráfico de barras mensal */}
+                    {sortedMonths.length > 0 && (
+                      <div className="table-container" style={{padding:'20px 24px',marginBottom:20}}>
+                        <div style={{fontWeight:700,fontSize:13,marginBottom:14,color:'var(--text-secondary)'}}>Capital × Receita por mês</div>
+                        <div style={{display:'flex',gap:16,marginBottom:10,fontSize:11}}>
+                          <span style={{display:'flex',alignItems:'center',gap:4}}><span style={{width:10,height:10,background:'var(--color-warning)',borderRadius:2,display:'inline-block'}}/>Capital</span>
+                          <span style={{display:'flex',alignItems:'center',gap:4}}><span style={{width:10,height:10,background:'var(--color-accent)',borderRadius:2,display:'inline-block'}}/>Receita</span>
+                        </div>
+                        <div style={{overflowX:'auto'}}>
+                          <svg viewBox={`0 0 ${Math.max(chartW, 300)} ${chartH + 36}`} style={{width:'100%',minWidth:300,height:chartH+36}}>
+                            {sortedMonths.map((m, i) => {
+                              const x = i * (barW * 2 + gap + 8) + 4;
+                              const capH = Math.round((monthMap[m].capital / maxVal) * chartH);
+                              const recH = Math.round((monthMap[m].receita / maxVal) * chartH);
+                              return (
+                                <g key={m}>
+                                  {/* capital bar */}
+                                  <rect x={x} y={chartH - capH} width={barW} height={capH || 2}
+                                    fill="var(--color-warning)" rx="3" opacity="0.85"/>
+                                  {/* receita bar */}
+                                  <rect x={x + barW + 4} y={chartH - recH} width={barW} height={recH || 2}
+                                    fill="var(--color-accent)" rx="3" opacity="0.85"/>
+                                  {/* month label */}
+                                  <text x={x + barW + 2} y={chartH + 16} textAnchor="middle"
+                                    fontSize="9" fill="var(--text-muted)">{monthLabel(m)}</text>
+                                </g>
+                              );
+                            })}
+                            {/* baseline */}
+                            <line x1="0" y1={chartH} x2={Math.max(chartW,300)} y2={chartH}
+                              stroke="var(--border-default)" strokeWidth="1"/>
+                          </svg>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Tabela por cliente */}
+                    <div className="table-container" style={{padding:'0 0 8px'}}>
+                      <div style={{padding:'16px 24px 10px',fontWeight:700,fontSize:13,color:'var(--text-secondary)'}}>Detalhamento por cliente</div>
+                      <div style={{overflowX:'auto'}}>
+                        <table style={{width:'100%',borderCollapse:'collapse',fontSize:12}}>
+                          <thead>
+                            <tr style={{borderBottom:'1px solid var(--border-subtle)'}}>
+                              {['Cliente','Produto','Custo','Preço Venda','Margem Produto','Já Recebido','Juros','Lucro Atual','Status'].map(h => (
+                                <th key={h} style={{padding:'8px 12px',textAlign:'left',fontWeight:600,color:'var(--text-muted)',whiteSpace:'nowrap'}}>{h}</th>
+                              ))}
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {tracked.map(d => {
+                              const insts = d.installmentList || [];
+                              let recv=0, intr=0;
+                              insts.forEach(i => {
+                                if (i.status==='paid'||i.status==='partial') {
+                                  recv += i.paidAmount||i.value||0;
+                                  intr += (i.lateInterestPaid||0)+(i.carriedInterest||0)+(i.manualInterest||0);
+                                }
+                              });
+                              const prodMargin = (d.total||0) - (d.cost||0);
+                              const profit = recv - (d.cost||0);
+                              const isProfit = profit >= 0;
+                              return (
+                                <tr key={d.id} style={{borderBottom:'1px solid var(--border-subtle)'}}
+                                  onMouseEnter={e=>e.currentTarget.style.background='var(--bg-surface-hover)'}
+                                  onMouseLeave={e=>e.currentTarget.style.background=''}>
+                                  <td style={{padding:'10px 12px',fontWeight:600}}>{d.name}</td>
+                                  <td style={{padding:'10px 12px',color:'var(--text-secondary)'}}>{d.product}</td>
+                                  <td style={{padding:'10px 12px',color:'var(--color-warning)',fontWeight:600}}>R$ {fmtR(d.cost)}</td>
+                                  <td style={{padding:'10px 12px'}}>R$ {fmtR(d.total)}</td>
+                                  <td style={{padding:'10px 12px',color:'var(--color-primary)',fontWeight:600}}>R$ {fmtR(prodMargin)}</td>
+                                  <td style={{padding:'10px 12px',color:'var(--color-accent)',fontWeight:600}}>R$ {fmtR(recv)}</td>
+                                  <td style={{padding:'10px 12px',color:'#a78bfa',fontWeight:600}}>R$ {fmtR(intr)}</td>
+                                  <td style={{padding:'10px 12px',fontWeight:700,color:isProfit?'var(--color-success)':'var(--color-danger)'}}>
+                                    {isProfit?'+':''}R$ {fmtR(profit)}
+                                  </td>
+                                  <td style={{padding:'10px 12px'}}>
+                                    <span style={{fontSize:10,fontWeight:700,padding:'2px 8px',borderRadius:4,
+                                      background:d.status==='paid'?'rgba(46,213,115,.1)':d.status==='overdue'?'rgba(255,71,87,.1)':'rgba(108,99,255,.1)',
+                                      color:d.status==='paid'?'var(--color-success)':d.status==='overdue'?'var(--color-danger)':'var(--color-primary)'}}>
+                                      {d.status==='paid'?'Quitado':d.status==='overdue'?'Vencido':'Em dia'}
+                                    </span>
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                          <tfoot>
+                            <tr style={{borderTop:'2px solid var(--border-default)',background:'var(--bg-surface)'}}>
+                              <td colSpan={2} style={{padding:'10px 12px',fontWeight:700,fontSize:13}}>TOTAL ({tracked.length} vendas)</td>
+                              <td style={{padding:'10px 12px',fontWeight:700,color:'var(--color-warning)'}}>R$ {fmtR(totalCost)}</td>
+                              <td style={{padding:'10px 12px',fontWeight:700}}>R$ {fmtR(totalSale)}</td>
+                              <td style={{padding:'10px 12px',fontWeight:700,color:'var(--color-primary)'}}>R$ {fmtR(totalSale-totalCost)}</td>
+                              <td style={{padding:'10px 12px',fontWeight:700,color:'var(--color-accent)'}}>R$ {fmtR(totalReceived)}</td>
+                              <td style={{padding:'10px 12px',fontWeight:700,color:'#a78bfa'}}>R$ {fmtR(totalInterest)}</td>
+                              <td style={{padding:'10px 12px',fontWeight:800,color:totalProfit>=0?'var(--color-success)':'var(--color-danger)',fontSize:13}}>
+                                {totalProfit>=0?'+':''}R$ {fmtR(totalProfit)}
+                              </td>
+                              <td/>
+                            </tr>
+                          </tfoot>
+                        </table>
+                      </div>
+                    </div>
+                  </>
+                )}
+              </section>
+            );
+          })()}
+
           {/* ══ CONFIGURAÇÕES ══════════════════════════════════════ */}
           {page === 'settings' && (
             <section>
@@ -1646,7 +1891,7 @@ export default function App() {
       {/* ── SIDE PANEL: Detalhe da Dívida ─────────────────────── */}
       <div className={`side-panel-backdrop${sideDebt?' open':''}`} onClick={e => { if (e.target === e.currentTarget) setSideDebt(null); }}>
         <div className="side-panel">
-          {sideDebt && <DebtPanel debt={sideDebt} today={today} onClose={() => setSideDebt(null)} onEdit={d => { setSideDebt(null); setTimeout(()=>openEditDebt(d),300); }} onPay={openPayModal} onSkip={confirmSkipPayment} onDelete={d => { setSideDebt(null); setDelDebt(d); setDelModal(true); }} onWhatsApp={sendWhatsApp} onAddInst={d => { setAddInstDebt(d); setAddInstForm({ value: '', type: 'principal', dueDate: today, alreadyPaid: false, paidDate: '' }); setAddInstModal(true); }} />}
+          {sideDebt && <DebtPanel debt={sideDebt} today={today} onClose={() => setSideDebt(null)} onEdit={d => { setSideDebt(null); setTimeout(()=>openEditDebt(d),300); }} onPay={openPayModal} onSkip={confirmSkipPayment} onDelete={d => { setSideDebt(null); setDelDebt(d); setDelModal(true); }} onWhatsApp={sendWhatsApp} onAddInst={d => { setAddInstDebt(d); setAddInstForm({ value: '', type: 'principal', dueDate: today, alreadyPaid: false, paidDate: '' }); setAddInstModal(true); }} onAddCost={d => { setCostDebt(d); setCostValue(d.cost > 0 ? String(d.cost) : ''); setCostModal(true); }} />}
         </div>
       </div>
 
@@ -2241,6 +2486,38 @@ export default function App() {
         </div>
       </Modal>
 
+      {/* ══ MODAL CUSTO ════════════════════════════════════════════ */}
+      <Modal open={costModal} onClose={() => setCostModal(false)} title="Custo do Produto" maxWidth={400}>
+        {costDebt && (
+          <div style={{padding:24}}>
+            <div style={{marginBottom:16,color:'var(--text-secondary)',fontSize:13}}>
+              <strong>{costDebt.name}</strong> — {costDebt.product}<br/>
+              <span style={{fontSize:12,color:'var(--text-muted)'}}>Preço de venda: R$ {Number(costDebt.total||0).toLocaleString('pt-BR',{minimumFractionDigits:2})}</span>
+            </div>
+            <div className="form-group" style={{marginBottom:20}}>
+              <label className="form-label">Custo do produto (R$) *</label>
+              <input className="form-control" type="number" min="0.01" step="0.01"
+                placeholder="Ex: 5000.00"
+                value={costValue}
+                onChange={e => setCostValue(e.target.value)}
+                onKeyDown={e => e.key === 'Enter' && saveCost()}
+                autoFocus />
+              {costValue && parseFloat(costValue) > 0 && parseFloat(costValue) < (costDebt.total||0) && (
+                <span className="form-hint" style={{color:'var(--color-success)'}}>
+                  Margem: R$ {Number((costDebt.total||0) - parseFloat(costValue)).toLocaleString('pt-BR',{minimumFractionDigits:2})} ({(((costDebt.total||0)-parseFloat(costValue))/(costDebt.total||1)*100).toFixed(1)}%)
+                </span>
+              )}
+            </div>
+            <div style={{display:'flex',gap:8,justifyContent:'flex-end'}}>
+              <button className="btn btn-ghost" onClick={() => setCostModal(false)}>Cancelar</button>
+              <button className="btn btn-primary" onClick={saveCost} disabled={btnLoading.addCost}>
+                {btnLoading.addCost ? 'Salvando...' : 'Salvar Custo'}
+              </button>
+            </div>
+          </div>
+        )}
+      </Modal>
+
       {/* ── TOASTS ───────────────────────────────────────────────── */}
       <div className="toast-container">
         {toasts.map(t => (
@@ -2345,7 +2622,7 @@ function ActivityList({ items }) {
   );
 }
 
-function DebtPanel({ debt, today, onClose, onEdit, onPay, onSkip, onDelete, onWhatsApp, onAddInst }) {
+function DebtPanel({ debt, today, onClose, onEdit, onPay, onSkip, onDelete, onWhatsApp, onAddInst, onAddCost }) {
 
   const paid     = debt.installmentList?.filter(i=>['paid','partial','skipped'].includes(i.status)).length||0;
   const total    = debt.installmentList?.length||0;
@@ -2481,6 +2758,20 @@ function DebtPanel({ debt, today, onClose, onEdit, onPay, onSkip, onDelete, onWh
             🗑
           </button>
         </div>
+        {/* Custo do produto */}
+        <button onClick={() => onAddCost(debt)}
+          style={{width:'100%',marginBottom:12,padding:'8px 12px',borderRadius:'var(--radius-md)',
+            border:'1px dashed var(--border-default)',background:'transparent',
+            color:'var(--text-muted)',fontSize:12,fontWeight:600,cursor:'pointer',
+            display:'flex',alignItems:'center',justifyContent:'center',gap:6,
+            transition:'var(--transition-fast)'}}>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" width="13" height="13">
+            <path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/>
+          </svg>
+          {(debt.cost||0) > 0
+            ? `Custo: R$ ${Number(debt.cost).toLocaleString('pt-BR',{minimumFractionDigits:2})} · Editar`
+            : 'ADICIONAR CUSTO (Gestão de Lucros)'}
+        </button>
 
         {/* Installment list */}
         <div style={{fontSize:13,fontWeight:600,marginBottom:8,color:'var(--text-secondary)'}}>Parcelas</div>
