@@ -1583,9 +1583,19 @@ export default function App() {
               totalSale += d.total || 0;
               const insts = d.installmentList || [];
               insts.forEach(i => {
-                if (i.status === 'paid' || i.status === 'partial') {
-                  totalReceived += i.paidAmount || i.value || 0;
-                  totalInterest += (i.lateInterestPaid || 0) + (i.carriedInterest || 0) + (i.manualInterest || 0);
+                if ((i.status === 'paid' || i.status === 'partial') && !i.creditPaid) {
+                  // creditPaid=true → parcela foi quitada por crédito de overpayment;
+                  // o valor já está no paidAmount da parcela que gerou o crédito.
+                  const paid = i.paidAmount ?? i.value ?? 0;
+                  const orig = i.originalValue || i.value || 0;
+                  totalReceived += paid;
+                  // Juros explícitos (atraso)
+                  const explicitInt = i.lateInterestPaid || 0;
+                  // Juros implícitos: pagamento acima do original sem ser parcela de carry
+                  // (ex: juros manual adicionado no modal mas pagamento no prazo → isOver)
+                  const implicitInt = explicitInt === 0 && !i.isPenalty && paid > orig + 0.009
+                    ? parseFloat((paid - orig).toFixed(2)) : 0;
+                  totalInterest += explicitInt + implicitInt + (i.carriedInterest || 0);
                 }
               });
             });
@@ -1602,10 +1612,10 @@ export default function App() {
                 monthMap[mk].capital += d.cost || 0;
               }
               (d.installmentList || []).forEach(i => {
-                if ((i.status === 'paid' || i.status === 'partial') && i.paidDate) {
+                if ((i.status === 'paid' || i.status === 'partial') && i.paidDate && !i.creditPaid) {
                   const pm = i.paidDate.slice(0, 7);
                   if (!monthMap[pm]) monthMap[pm] = { capital: 0, receita: 0 };
-                  monthMap[pm].receita += i.paidAmount || i.value || 0;
+                  monthMap[pm].receita += i.paidAmount ?? i.value ?? 0;
                 }
               });
             });
@@ -1720,9 +1730,14 @@ export default function App() {
                               const insts = d.installmentList || [];
                               let recv=0, intr=0;
                               insts.forEach(i => {
-                                if (i.status==='paid'||i.status==='partial') {
-                                  recv += i.paidAmount||i.value||0;
-                                  intr += (i.lateInterestPaid||0)+(i.carriedInterest||0)+(i.manualInterest||0);
+                                if ((i.status==='paid'||i.status==='partial') && !i.creditPaid) {
+                                  const paid = i.paidAmount ?? i.value ?? 0;
+                                  const orig = i.originalValue || i.value || 0;
+                                  recv += paid;
+                                  const ei = i.lateInterestPaid || 0;
+                                  const ii = ei===0 && !i.isPenalty && paid > orig+0.009
+                                    ? parseFloat((paid-orig).toFixed(2)) : 0;
+                                  intr += ei + ii + (i.carriedInterest||0);
                                 }
                               });
                               const prodMargin = (d.total||0) - (d.cost||0);
