@@ -10,7 +10,7 @@
     "test": "node --test tests/financial.test.mjs"
   },
   "engines": {
-    "node": "20.x"
+    "node": "24.x"
   },
   "dependencies": {
     "next": "^15.3.0",
