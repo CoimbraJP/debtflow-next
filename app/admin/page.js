@@ -84,6 +84,20 @@ export default function AdminPage() {
     load();
   }
 
+  async function handleBackup(t) {
+    showToast(`Gerando backup de "${t.name}"...`);
+    const res = await fetch(`/api/admin/backup/${t._id}`);
+    if (!res.ok) { showToast('Erro ao gerar backup'); return; }
+    const blob = await res.blob();
+    const url  = URL.createObjectURL(blob);
+    const a    = document.createElement('a');
+    a.href = url;
+    a.download = `debtflow-backup-${t.tenant}-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    showToast(`Backup de "${t.name}" baixado!`);
+  }
+
   async function handleImpersonate(t) {
     const res = await fetch(`/api/admin/impersonate/${t._id}`, { method: 'POST' });
     if (res.ok) {
@@ -176,6 +190,10 @@ export default function AdminPage() {
                   <button onClick={() => setModal({ del: t })} style={{ background: 'rgba(255,71,87,0.08)', border: '1px solid rgba(255,71,87,0.25)', borderRadius: 8, padding: '7px 14px', color: 'var(--color-danger)', fontSize: 13, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 5 }}>
                     <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>
                     Remover
+                  </button>
+                  <button onClick={() => handleBackup(t)} style={{ background: 'rgba(0,212,170,0.08)', border: '1px solid rgba(0,212,170,0.3)', borderRadius: 8, padding: '7px 14px', color: 'var(--color-accent)', fontSize: 13, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 5 }}>
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                    Backup
                   </button>
                 </div>
               </div>

@@ -902,6 +902,34 @@ export default function App() {
     };
     reader.readAsText(file);
   }
+  // ── Recuperar Backup (substitui os dados atuais pelo arquivo) ─────────
+  function restoreBackupFile(e) {
+    const file = e.target.files[0]; if (!file) return;
+    e.target.value = '';
+    const reader = new FileReader();
+    reader.onload = ev => {
+      let data;
+      try {
+        data = JSON.parse(ev.target.result);
+        if (!data.debts || !Array.isArray(data.debts)) throw new Error();
+      } catch { toast('Arquivo de backup inválido', 'danger', 'Erro'); return; }
+      const when = data.exportedAt ? ` de <strong>${new Date(data.exportedAt).toLocaleString('pt-BR')}</strong>` : '';
+      setGcData({
+        title: 'Recuperar Backup', style: 'danger',
+        msg: `Recuperar o backup${when} com <strong>${data.debts.length} dívidas</strong>?<br/><br/>⚠️ Todos os dados atuais (dívidas, parcelas, pagamentos e histórico) serão <strong>substituídos</strong> pelo conteúdo do arquivo.`,
+        label: 'Recuperar',
+        fn: async () => {
+          toast('Restaurando backup...', 'info', 'Backup');
+          const r = await api('/api/backup/restore', { method: 'POST', body: JSON.stringify(data) });
+          const res = r ? await r.json().catch(() => ({})) : {};
+          if (r?.ok) { fetchAll(); toast(`${res.debts} dívidas recuperadas`, 'success', 'Backup restaurado'); }
+          else toast(res.error || 'Falha ao restaurar', 'danger', 'Erro');
+        },
+      });
+      setGcModal(true);
+    };
+    reader.readAsText(file);
+  }
   function confirmClearAll() {
     setGcData({
       title: 'Limpar todos os dados', style: 'danger',
@@ -1867,6 +1895,13 @@ export default function App() {
                     </svg>
                     Exportar JSON
                   </button>
+                  <label className="btn btn-ghost btn-sm" style={{cursor:'pointer'}}>
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{width:14,height:14}}>
+                      <polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/>
+                    </svg>
+                    Recuperar Backup
+                    <input type="file" accept=".json" onChange={restoreBackupFile} style={{display:'none'}} />
+                  </label>
                   <button className="btn btn-ghost btn-sm" onClick={exportPDF}>
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{width:14,height:14}}>
                       <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/>
