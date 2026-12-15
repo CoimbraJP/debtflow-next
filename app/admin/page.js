@@ -3,6 +3,9 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 
+// Botão de dados de demonstração — temporário. Trocar para false para esconder.
+const SHOW_DEMO = true;
+
 export default function AdminPage() {
   const router = useRouter();
   const [tenants, setTenants]   = useState([]);
@@ -96,6 +99,19 @@ export default function AdminPage() {
     a.click();
     URL.revokeObjectURL(url);
     showToast(`Backup de "${t.name}" baixado!`);
+  }
+
+  // ── DADOS DE DEMONSTRAÇÃO (temporário — remover junto com SHOW_DEMO) ──
+  async function handleDemo(t, action) {
+    setSaving(true);
+    const res = await fetch(`/api/admin/demo/${t._id}`, { method: action === 'create' ? 'POST' : 'DELETE' });
+    const data = await res.json().catch(() => ({}));
+    setSaving(false);
+    setModal(null);
+    if (!res.ok) { showToast(data.error || 'Erro'); return; }
+    showToast(action === 'create'
+      ? `${data.created} clientes de demonstração criados em "${t.name}"`
+      : `${data.removed} clientes de demonstração apagados de "${t.name}"`);
   }
 
   async function handleImpersonate(t) {
@@ -196,6 +212,11 @@ export default function AdminPage() {
                     <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
                     Backup
                   </button>
+                  {SHOW_DEMO && (
+                    <button onClick={() => setModal({ demo: t })} title="Dados de demonstração" style={{ background: 'rgba(245,166,35,0.1)', border: '1px solid rgba(245,166,35,0.35)', borderRadius: 8, padding: '7px 14px', color: '#f5a623', fontSize: 13, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 5 }}>
+                      🧪 Demo
+                    </button>
+                  )}
                 </div>
               </div>
             ))}
@@ -260,6 +281,35 @@ export default function AdminPage() {
               <button className="btn btn-ghost" onClick={() => setModal(null)} disabled={saving}>Cancelar</button>
               <button className="btn btn-primary" onClick={handleSave} disabled={saving}>
                 {saving ? <><div className="spinner" style={{ width: 14, height: 14, borderWidth: 2 }} />Salvando...</> : 'Salvar'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal dados de demonstração (temporário) */}
+      {modal?.demo && (
+        <div className="modal-backdrop open" onClick={e => { if (e.target === e.currentTarget) setModal(null); }}>
+          <div className="modal" style={{ maxWidth: 440 }}>
+            <div className="modal-header">
+              <div className="modal-title">🧪 Demonstração — {modal.demo.name}</div>
+              <button className="modal-close" onClick={() => setModal(null)}>
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+              </button>
+            </div>
+            <div className="modal-body">
+              <p style={{ margin: 0, fontSize: 14, color: 'var(--text-secondary)', lineHeight: 1.6 }}>
+                Cria clientes de exemplo marcados com <strong>(DEMO)</strong>: em dia, 1 dia de atraso, vários dias de atraso,
+                {modal.demo.interestMode === 'daily' ? ' pagou só o principal,' : ''} uma dívida antiga quitada e uma antiga em andamento, todas com custo para a Gestão de Lucros.
+              </p>
+              <p style={{ fontSize: 13, color: 'var(--color-success)', marginTop: 10, marginBottom: 0 }}>
+                Os dados reais do usuário não são alterados. "Apagar demo" remove só os clientes de exemplo.
+              </p>
+            </div>
+            <div className="modal-footer">
+              <button onClick={() => handleDemo(modal.demo, 'delete')} disabled={saving} className="btn btn-ghost" style={{ color: 'var(--color-danger)' }}>Apagar demo</button>
+              <button onClick={() => handleDemo(modal.demo, 'create')} disabled={saving} className="btn btn-primary">
+                {saving ? 'Aguarde...' : 'Criar demo'}
               </button>
             </div>
           </div>
