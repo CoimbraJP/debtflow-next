@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
-import { dailyStatus } from '@/lib/dailyInterest';
+import { dailyStatus, planExcess, describeExcess } from '@/lib/dailyInterest';
 
 // ── Constantes ────────────────────────────────────────────────────────────
 const AVATAR_COLORS = [
@@ -374,7 +374,7 @@ export default function App() {
       // Modo juros por dia: base = parcela − já pago; juros = dias × R$/dia
       const st    = dailyStatus(debt, inst, today);
       const _base = parseFloat(((parseFloat(inst.value) || 0) - st.already).toFixed(2));
-      setPayInfo({ debt, inst, idx, date: today, payAmount: Math.max(0, st.owed), baseValue: _base, juros: st.juros, showJurosEdit: false, daily: true, dailyDays: st.days, dailyFee: st.fee, already: st.already });
+      setPayInfo({ debt, inst, idx, date: today, payAmount: Math.max(0, st.owed), baseValue: _base, juros: st.juros, showJurosEdit: false, daily: true, dailyDays: st.days, dailyFee: st.fee, already: st.already, excessMode: 'next' });
       setPayModal(true);
       return;
     }
@@ -409,7 +409,7 @@ export default function App() {
     setBtnLoading(b => ({...b, pay: true}));
     try {
       const { debt, idx, date, payAmount } = payInfo;
-      const r = await api(`/api/debts/${debt.id}/pay/${idx}`, { method: 'POST', body: JSON.stringify({ payDate: date, payAmount: parseFloat(payAmount) || null, ...(payInfo.daily ? { juros: parseFloat(payInfo.juros) || 0 } : {}) }) });
+      const r = await api(`/api/debts/${debt.id}/pay/${idx}`, { method: 'POST', body: JSON.stringify({ payDate: date, payAmount: parseFloat(payAmount) || null, ...(payInfo.daily ? { juros: parseFloat(payInfo.juros) || 0, excessMode: payInfo.excessMode || 'next' } : {}) }) });
       if (r?.ok) {
         const updated = await r.json();
         toast(`Parcela ${payInfo.inst.number} de ${debt.name} registrada!`, 'success', 'Pagamento registrado');
@@ -1692,7 +1692,7 @@ export default function App() {
                   const explicitInt = i.lateInterestPaid || 0;
                   // Juros implícitos: pagamento acima do original sem ser parcela de carry
                   // (ex: juros manual adicionado no modal mas pagamento no prazo → isOver)
-                  const implicitInt = explicitInt === 0 && !i.isPenalty && paid > orig + 0.009
+                  const implicitInt = !isDailyDebt(d) && explicitInt === 0 && !i.isPenalty && paid > orig + 0.009
                     ? parseFloat((paid - orig).toFixed(2)) : 0;
                   totalInterest += explicitInt + implicitInt + (i.carriedInterest || 0);
                 } else if ((i.partialPaid || 0) > 0 && !['paid','partial','skipped'].includes(i.status)) {
@@ -1837,7 +1837,7 @@ export default function App() {
                                   const orig = i.originalValue || i.value || 0;
                                   recv += paid;
                                   const ei = i.lateInterestPaid || 0;
-                                  const ii = ei===0 && !i.isPenalty && paid > orig+0.009
+                                  const ii = !isDailyDebt(d) && ei===0 && !i.isPenalty && paid > orig+0.009
                                     ? parseFloat((paid-orig).toFixed(2)) : 0;
                                   intr += ei + ii + (i.carriedInterest||0);
                                 } else if ((i.partialPaid||0) > 0 && !['paid','partial','skipped'].includes(i.status)) {
@@ -2313,6 +2313,29 @@ export default function App() {
                 {_isZero    && <span className="form-hint" style={{color:'var(--color-danger)'}}>Informe um valor maior que zero.</span>}
                 {_blockLast && <span className="form-hint" style={{color:'var(--color-danger)'}}>Última parcela deve ser paga integralmente (R$ {fmt(_dueVal)}).</span>}
                 {_dPartial  && <span className="form-hint" style={{color:'var(--color-warning)'}}>Pagamento parcial: faltarão R$ {fmt(_dOwed - _payAmt)} e a parcela continua aberta somando R$ {fmt(payInfo.dailyFee)}/dia.</span>}
+                {payInfo.daily && _hasPay && _payAmt > _dOwed + 0.009 && (() => {
+                  // Modo juros por dia: valor acima de parcela + juros = adiantamento
+                  const _exc = parseFloat((_payAmt - _dOwed).toFixed(2));
+                  const _mode = payInfo.excessMode || 'next';
+                  const _plan = planExcess(payInfo.debt?.installmentList, payInfo.idx, _exc, _mode);
+                  const opts = [['next','Próximas parcelas','quita em sequência; o cliente fica meses sem pagar'],
+                                ['last','Últimas parcelas','paga todo mês normalmente; a dívida termina antes'],
+                                ['spread','Diluir em todas','cada parcela restante fica mais barata; mesmo prazo']];
+                  return (
+                    <div style={{marginTop:10,padding:'12px 14px',background:'rgba(0,212,170,.07)',border:'1px solid rgba(0,212,170,.35)',borderRadius:10}}>
+                      <div style={{fontSize:13,fontWeight:700,marginBottom:8}}>Adiantamento de R$ {fmt(_exc)} — como abater?</div>
+                      {opts.map(([k,l,h]) => (
+                        <label key={k} style={{display:'flex',gap:8,alignItems:'flex-start',padding:'6px 0',cursor:'pointer',fontSize:13}}>
+                          <input type="radio" name="excessMode" checked={_mode===k} onChange={() => setPayInfo(p => ({...p, excessMode: k}))} style={{marginTop:3}} />
+                          <span><strong>{l}</strong> <span style={{color:'var(--text-muted)',fontSize:11}}>— {h}</span></span>
+                        </label>
+                      ))}
+                      <div style={{fontSize:12,color:'var(--color-accent)',marginTop:6,fontWeight:600}}>
+                        → {describeExcess(payInfo.debt?.installmentList || [], _plan) || 'sem parcelas em aberto para abater'}
+                      </div>
+                    </div>
+                  );
+                })()}
               </div>
             );
           })()}

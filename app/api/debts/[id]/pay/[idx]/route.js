@@ -2,12 +2,12 @@ import { NextResponse } from 'next/server';
 import { connectDB }    from '@/lib/mongodb';
 import { Debt }         from '@/lib/models/Debt';
 import { Activity }     from '@/lib/models/Activity';
-import { dailyStatus }  from '@/lib/dailyInterest';
+import { dailyStatus, planExcess, describeExcess } from '@/lib/dailyInterest';
 
 const BRL = v => Number(v || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2 });
 
 // ── Modo "juros por dia": parcela fica no lugar acumulando até ser quitada ──
-async function payDaily(debt, inst, body, payDate, tenant) {
+async function payDaily(debt, inst, i, body, payDate, tenant) {
   const st = dailyStatus(debt, inst, payDate);
   // Juros informados no modal (permite dispensar ou ajustar); padrão = calculado
   const juros = body.juros !== undefined && body.juros !== null
@@ -21,16 +21,39 @@ async function payDaily(debt, inst, body, payDate, tenant) {
   let desc;
 
   if (payAmount >= owed - 0.009) {
+    // Excedente acima de parcela + juros = ADIANTAMENTO (nunca juros)
+    const excess = parseFloat((payAmount - owed).toFixed(2));
     inst.status           = 'paid';
     inst.paidDate         = payDate;
     inst.paidAmount       = totalPaid;
-    inst.lateInterestPaid = Math.max(0, parseFloat((totalPaid - (parseFloat(inst.value) || 0)).toFixed(2)));
+    inst.lateInterestPaid = parseFloat(juros.toFixed(2));
+    let excessDesc = '';
+    if (excess > 0.009) {
+      const mode = ['next', 'last', 'spread'].includes(body.excessMode) ? body.excessMode : 'next';
+      const plan = planExcess(debt.installmentList, i, excess, mode);
+      excessDesc = describeExcess(debt.installmentList, plan);
+      for (const ch of plan.changes) {
+        const t = debt.installmentList[ch.idx];
+        if (ch.action === 'paid') {
+          t.status         = 'paid';
+          t.paidDate       = payDate;
+          t.paidAmount     = ch.amount;
+          t.creditPaid     = true;   // coberta pelo adiantamento — não conta duas vezes
+          t.partialPaid    = 0;
+          t.dueSent        = true;
+          t.overdueSent    = true;
+          t.penaltyApplied = true;
+        } else {
+          t.value = ch.newValue;
+        }
+      }
+    }
     inst.partialPaid      = 0;
     inst.creditPaid       = false;
     inst.dueSent          = true;
     inst.overdueSent      = true;
     inst.penaltyApplied   = true;
-    desc = `💰 Pagamento registrado: <strong>${debt.name}</strong> — Parcela ${inst.number}/${debt.installments} · Pago: R$ ${BRL(totalPaid)}${inst.lateInterestPaid > 0 ? ` (incl. R$ ${BRL(inst.lateInterestPaid)} de juros)` : ''}`;
+    desc = `💰 Pagamento registrado: <strong>${debt.name}</strong> — Parcela ${inst.number}/${debt.installments} · Pago: R$ ${BRL(totalPaid)}${inst.lateInterestPaid > 0 ? ` (incl. R$ ${BRL(inst.lateInterestPaid)} de juros)` : ''}${excessDesc ? ` · Adiantamento de R$ ${BRL(excess)}: ${excessDesc}` : ''}`;
   } else {
     inst.partialPaid = totalPaid;
     desc = `💰 Pagamento parcial: <strong>${debt.name}</strong> — Parcela ${inst.number}/${debt.installments} · Pago: R$ ${BRL(payAmount)} · Restante R$ ${BRL(owed - payAmount)} segue acumulando R$ ${BRL(st.fee)}/dia`;
@@ -62,7 +85,7 @@ export async function POST(request, { params }) {
   }
 
   const inst         = debt.installmentList[i];
-  if (debt.interestMode === 'daily') return payDaily(debt, inst, body, payDate, tenant);
+  if (debt.interestMode === 'daily') return payDaily(debt, inst, i, body, payDate, tenant);
   const dueValue     = parseFloat(inst.value) || 0;
   const interestRate = parseFloat(debt.interestRate) || 0;
   const payAmount    = body.payAmount && body.payAmount > 0 ? parseFloat(body.payAmount) : dueValue;
