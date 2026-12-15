@@ -830,6 +830,17 @@ html, body {
   box-shadow: 0 6px 20px rgba(255,71,87,0.4);
 }
 
+.btn-warning {
+  background: linear-gradient(135deg, var(--color-warning), #FFC048);
+  color: #1A1D2E;
+  box-shadow: 0 4px 16px var(--color-warning-glow);
+}
+
+.btn-warning:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 6px 20px rgba(255,165,2,0.4);
+}
+
 .btn-ghost {
   background: transparent;
   border-color: var(--border-default);
