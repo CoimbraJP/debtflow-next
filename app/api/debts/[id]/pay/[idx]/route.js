@@ -2,6 +2,48 @@ import { NextResponse } from 'next/server';
 import { connectDB }    from '@/lib/mongodb';
 import { Debt }         from '@/lib/models/Debt';
 import { Activity }     from '@/lib/models/Activity';
+import { dailyStatus }  from '@/lib/dailyInterest';
+
+const BRL = v => Number(v || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2 });
+
+// ── Modo "juros por dia": parcela fica no lugar acumulando até ser quitada ──
+async function payDaily(debt, inst, body, payDate, tenant) {
+  const st = dailyStatus(debt, inst, payDate);
+  // Juros informados no modal (permite dispensar ou ajustar); padrão = calculado
+  const juros = body.juros !== undefined && body.juros !== null
+    ? Math.max(0, parseFloat(body.juros) || 0) : st.juros;
+  // Guarda o ajuste para que o cálculo dos dias seguintes respeite o valor escolhido
+  inst.dailyWaived = parseFloat((st.fee * st.days - juros).toFixed(2));
+
+  const owed      = parseFloat(((parseFloat(inst.value) || 0) + juros - (inst.partialPaid || 0)).toFixed(2));
+  const payAmount = body.payAmount && body.payAmount > 0 ? parseFloat(body.payAmount) : owed;
+  const totalPaid = parseFloat(((inst.partialPaid || 0) + payAmount).toFixed(2));
+  let desc;
+
+  if (payAmount >= owed - 0.009) {
+    inst.status           = 'paid';
+    inst.paidDate         = payDate;
+    inst.paidAmount       = totalPaid;
+    inst.lateInterestPaid = Math.max(0, parseFloat((totalPaid - (parseFloat(inst.value) || 0)).toFixed(2)));
+    inst.partialPaid      = 0;
+    inst.creditPaid       = false;
+    inst.dueSent          = true;
+    inst.overdueSent      = true;
+    inst.penaltyApplied   = true;
+    desc = `💰 Pagamento registrado: <strong>${debt.name}</strong> — Parcela ${inst.number}/${debt.installments} · Pago: R$ ${BRL(totalPaid)}${inst.lateInterestPaid > 0 ? ` (incl. R$ ${BRL(inst.lateInterestPaid)} de juros)` : ''}`;
+  } else {
+    inst.partialPaid = totalPaid;
+    desc = `💰 Pagamento parcial: <strong>${debt.name}</strong> — Parcela ${inst.number}/${debt.installments} · Pago: R$ ${BRL(payAmount)} · Restante R$ ${BRL(owed - payAmount)} segue acumulando R$ ${BRL(st.fee)}/dia`;
+  }
+
+  const allSettled = debt.installmentList.every(p => ['paid', 'partial', 'skipped'].includes(p.status));
+  debt.status = allSettled ? 'paid'
+    : (debt.installmentList.some(p => !['paid', 'partial', 'skipped'].includes(p.status) && p.dueDate < payDate) ? 'overdue' : 'pending');
+  await Activity.create({ tenant, text: desc, type: 'success' });
+  if (allSettled) await Activity.create({ tenant, text: `✅ Dívida quitada: <strong>${debt.name}</strong> — ${debt.product}`, type: 'success' });
+  await debt.save();
+  return NextResponse.json(debt.toJSON());
+}
 
 // POST /api/debts/:id/pay/:idx — Registrar pagamento de parcela
 export async function POST(request, { params }) {
@@ -20,6 +62,7 @@ export async function POST(request, { params }) {
   }
 
   const inst         = debt.installmentList[i];
+  if (debt.interestMode === 'daily') return payDaily(debt, inst, body, payDate, tenant);
   const dueValue     = parseFloat(inst.value) || 0;
   const interestRate = parseFloat(debt.interestRate) || 0;
   const payAmount    = body.payAmount && body.payAmount > 0 ? parseFloat(body.payAmount) : dueValue;

@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { connectDB }    from '@/lib/mongodb';
 import { Debt }         from '@/lib/models/Debt';
 import { Activity }     from '@/lib/models/Activity';
+import { Tenant }       from '@/lib/models/Tenant';
 
 function generateInstallments(debt, paidCount = 0) {
   const list       = [];
@@ -96,8 +97,15 @@ export async function POST(request) {
   const {
     name, phone, address, product, total, installments,
     dueDay, interestRate, notes, startDate, paidInstallments, entrada,
-    freeMode, reminderDay, cost,
+    freeMode, reminderDay, cost, dailyFee,
   } = body;
+
+  // Modo de juros definido pelo master no tenant (padrão: percentual)
+  const tenantDoc = await Tenant.findOne({ tenant }).lean();
+  const isDaily   = tenantDoc?.interestMode === 'daily';
+  const modeData  = isDaily
+    ? { interestMode: 'daily', dailyFee: Math.max(0, parseFloat(dailyFee) || 0), interestRate: 0 }
+    : {};
 
   if (!name || !product || !total || !startDate) {
     return NextResponse.json({ error: 'Campos obrigatórios faltando' }, { status: 400 });
@@ -132,6 +140,7 @@ export async function POST(request) {
       status:       'pending',
       createdAt:    startDate,
       installmentList: [],
+      ...modeData,
     };
     const debt = await Debt.create(debtData);
     await Activity.create({
@@ -164,6 +173,7 @@ export async function POST(request) {
     status:       paidCount >= totalInst ? 'paid' : 'pending',
     createdAt:    startDate,
     installmentList: [],
+    ...modeData,
   };
 
   debtData.installmentList = generateInstallments(debtData, paidCount);

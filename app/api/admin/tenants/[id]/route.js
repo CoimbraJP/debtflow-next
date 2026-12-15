@@ -2,6 +2,8 @@ import { NextResponse } from 'next/server';
 import bcrypt from 'bcryptjs';
 import { connectDB } from '@/lib/mongodb';
 import { Tenant } from '@/lib/models/Tenant';
+import { passwordInUse } from '@/lib/auth';
+import { encryptText } from '@/lib/secretBox';
 
 function masterOnly(request) {
   if (request.headers.get('x-role') !== 'master') {
@@ -15,7 +17,7 @@ export async function PUT(request, { params }) {
   const deny = masterOnly(request);
   if (deny) return deny;
 
-  const { name, password } = await request.json();
+  const { name, password, interestMode } = await request.json();
   const { id } = await params;
 
   await connectDB();
@@ -23,7 +25,14 @@ export async function PUT(request, { params }) {
   if (!doc) return NextResponse.json({ error: 'Não encontrado' }, { status: 404 });
 
   if (name)     doc.name         = name;
-  if (password) doc.passwordHash = await bcrypt.hash(password, 10);
+  if (password) {
+    if (await passwordInUse(password, doc.tenant)) {
+      return NextResponse.json({ error: 'Essa senha já é usada por outro usuário. Escolha outra.' }, { status: 409 });
+    }
+    doc.passwordHash = await bcrypt.hash(password, 10);
+    doc.passwordEnc  = encryptText(password);
+  }
+  if (interestMode === 'percent' || interestMode === 'daily') doc.interestMode = interestMode;
   await doc.save();
 
   return NextResponse.json({ ok: true, tenant: doc.tenant, name: doc.name });

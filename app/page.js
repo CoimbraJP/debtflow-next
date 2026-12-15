@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
+import { dailyStatus } from '@/lib/dailyInterest';
 
 // ── Constantes ────────────────────────────────────────────────────────────
 const AVATAR_COLORS = [
@@ -19,7 +20,7 @@ const HIDE_SCHEDULER_CARD = true;
 
 const EMPTY_FORM = {
   name: '', phone: '', address: '', product: '', total: '', installments: '',
-  dueDay: '', interestRate: 10, startDate: '', notes: '', paidInstallments: '', entrada: '', cost: '',
+  dueDay: '', interestRate: 10, startDate: '', notes: '', paidInstallments: '', entrada: '', cost: '', dailyFee: '',
   freeMode: false, reminderDay: '',
 };
 
@@ -52,9 +53,18 @@ function loadScript(src) {
   });
 }
 
+// ── Modo de juros: percentual (padrão) ou valor por dia ─────────────────
+const isDailyDebt = d => d?.interestMode === 'daily';
+function rateLabel(d, short = false) {
+  if (isDailyDebt(d)) return `R$ ${fmt(d.dailyFee)}/dia`;
+  return short ? `${d.interestRate || 0}%` : `${d.interestRate}% a.m.`;
+}
+
 // ── WhatsApp helpers ──────────────────────────────────────────────────────
 function buildMsg(template, debt, inst, extra = {}) {
-  const wi = inst.value * (1 + (debt.interestRate || 2) / 100);
+  const wi = isDailyDebt(debt)
+    ? dailyStatus(debt, inst, todayStr()).owed
+    : inst.value * (1 + (debt.interestRate || 2) / 100);
   return template
     .replace(/{nome}/g,            debt.name)
     .replace(/{produto}/g,         debt.product)
@@ -109,6 +119,9 @@ export default function App() {
   const [sidebarOpen,    setSidebarOpen]    = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [adminName,   setAdminName]   = useState('Administrador');
+  const [meRole,       setMeRole]       = useState('admin');
+  const [interestMode, setInterestMode] = useState('percent');
+  const [pwForm,       setPwForm]       = useState({ current: '', next: '', confirm: '' });
 
   // Modal: nova/editar dívida
   const [debtModal,  setDebtModal]  = useState(false);
@@ -172,6 +185,8 @@ export default function App() {
     if (rm?.ok) {
       const me = await rm.json();
       setAdminName(me.name);
+      setMeRole(me.role || 'admin');
+      setInterestMode(me.interestMode === 'daily' ? 'daily' : 'percent');
     }
     setLoading(false);
   }, []); // eslint-disable-line
@@ -268,7 +283,7 @@ export default function App() {
     setDebtForm({
       name: debt.name, phone: debt.phone || '', address: debt.address || '',
       product: debt.product, total: debt.total, installments: debt.installments,
-      dueDay: debt.dueDay, interestRate: debt.interestRate,
+      dueDay: debt.dueDay, interestRate: debt.interestRate, dailyFee: debt.dailyFee ?? '',
       startDate: debt.createdAt ? String(debt.createdAt).slice(0,10) : today, notes: debt.notes || '',
       paidInstallments: '',  // não preenchemos na edição
     });
@@ -288,7 +303,7 @@ export default function App() {
       // Fix 2: PUT envia APENAS campos cadastrais — sem recalcular parcelas/juros
       const body = editId
         ? { name: f.name, phone: f.phone || '', address: f.address || '', product: f.product, notes: f.notes || '' }
-        : { ...f, total: parseFloat(f.total), installments: parseInt(f.installments)||1, dueDay: parseInt(f.dueDay)||1, paidInstallments: parseInt(f.paidInstallments) || 0, freeMode: !!f.freeMode, reminderDay: parseInt(f.reminderDay)||null, cost: parseFloat(f.cost) || 0 };
+        : { ...f, total: parseFloat(f.total), installments: parseInt(f.installments)||1, dueDay: parseInt(f.dueDay)||1, paidInstallments: parseInt(f.paidInstallments) || 0, freeMode: !!f.freeMode, reminderDay: parseInt(f.reminderDay)||null, cost: parseFloat(f.cost) || 0, dailyFee: parseFloat(f.dailyFee) || 0 };
       const r = editId
         ? await api(`/api/debts/${editId}`, { method: 'PUT', body: JSON.stringify(body) })
         : await api('/api/debts', { method: 'POST', body: JSON.stringify(body) });
@@ -355,6 +370,14 @@ export default function App() {
   // ── Pagamentos ─────────────────────────────────────────────────────────
   function openPayModal(debt, inst, idx) {
     setPayStep('enter');
+    if (isDailyDebt(debt)) {
+      // Modo juros por dia: base = parcela − já pago; juros = dias × R$/dia
+      const st    = dailyStatus(debt, inst, today);
+      const _base = parseFloat(((parseFloat(inst.value) || 0) - st.already).toFixed(2));
+      setPayInfo({ debt, inst, idx, date: today, payAmount: Math.max(0, st.owed), baseValue: _base, juros: st.juros, showJurosEdit: false, daily: true, dailyDays: st.days, dailyFee: st.fee, already: st.already });
+      setPayModal(true);
+      return;
+    }
     const _rate      = parseFloat(debt?.interestRate) || 0;
     const _isOvd     = today > (inst?.dueDate || '') && inst?.status === 'pending';
     const _base      = parseFloat(inst?.value ?? 0);
@@ -368,6 +391,8 @@ export default function App() {
     const payAmt       = parseFloat(payInfo.payAmount)   || 0;
     // Fix 3: não permite zero/negativo
     if (payAmt <= 0) return;
+    // Modo juros por dia: parcial fica na própria parcela, sem preview de transferência
+    if (payInfo.daily) { confirmPayment(); return; }
     // Fix 1: última parcela deve ser paga integralmente
     const pendingAfter = payInfo.debt?.installmentList?.filter((p, j) => j > payInfo.idx && !['paid','partial','skipped'].includes(p.status)) || [];
     const isLastPending = pendingAfter.length === 0;
@@ -384,7 +409,7 @@ export default function App() {
     setBtnLoading(b => ({...b, pay: true}));
     try {
       const { debt, idx, date, payAmount } = payInfo;
-      const r = await api(`/api/debts/${debt.id}/pay/${idx}`, { method: 'POST', body: JSON.stringify({ payDate: date, payAmount: parseFloat(payAmount) || null }) });
+      const r = await api(`/api/debts/${debt.id}/pay/${idx}`, { method: 'POST', body: JSON.stringify({ payDate: date, payAmount: parseFloat(payAmount) || null, ...(payInfo.daily ? { juros: parseFloat(payInfo.juros) || 0 } : {}) }) });
       if (r?.ok) {
         const updated = await r.json();
         toast(`Parcela ${payInfo.inst.number} de ${debt.name} registrada!`, 'success', 'Pagamento registrado');
@@ -428,6 +453,44 @@ export default function App() {
       toast('WhatsApp aberto! Clique em Enviar para confirmar.', 'success', 'WhatsApp pronto ✓');
     } finally {
       setBtnLoading(b => ({...b, whatsapp: false}));
+    }
+  }
+
+  // ── Modo juros por dia: ignorar o restante e quitar com o que já foi pago ──
+  function confirmForgive(debt, inst, idx) {
+    const st = dailyStatus(debt, inst, today);
+    setGcData({
+      title: 'Ignorar restante da parcela', style: 'warning',
+      msg: `<strong>${debt.name}</strong> — Parcela ${inst.number}/${debt.installments}<br><br>Já pago: <strong>R$ ${fmt(st.already)}</strong><br>Restante: R$ ${fmt(Math.max(0, st.owed))}<br><br>A parcela será marcada como <strong>paga</strong> com R$ ${fmt(st.already)} e o restante será desconsiderado.`,
+      label: 'Ignorar restante',
+      fn: async () => {
+        const r = await api(`/api/debts/${debt.id}/forgive/${idx}`, { method: 'POST' });
+        if (r?.ok) {
+          const updated = await r.json();
+          toast(`Parcela ${inst.number} de ${debt.name} quitada`, 'success', 'Restante ignorado');
+          setPayModal(false);
+          if (sideDebt?.id === debt.id) setSideDebt(updated);
+          fetchAll();
+        } else toast('Não foi possível ignorar o restante', 'danger', 'Erro');
+      },
+    });
+    setGcModal(true);
+  }
+
+  // ── Alterar senha ──────────────────────────────────────────────────────
+  async function changePassword() {
+    const { current, next, confirm } = pwForm;
+    if (!current || !next || !confirm) { toast('Preencha os três campos', 'danger', 'Senha'); return; }
+    if (next !== confirm) { toast('A nova senha e a confirmação não conferem', 'danger', 'Senha'); return; }
+    if (next.length < 4) { toast('A nova senha precisa ter pelo menos 4 caracteres', 'danger', 'Senha'); return; }
+    setBtnLoading(b => ({ ...b, pw: true }));
+    try {
+      const r = await api('/api/me/password', { method: 'POST', body: JSON.stringify({ current, next }) });
+      const res = r ? await r.json().catch(() => ({})) : {};
+      if (r?.ok) { setPwForm({ current: '', next: '', confirm: '' }); toast('Senha alterada com sucesso!', 'success', 'Senha'); fetchAll(); }
+      else toast(res.error || 'Erro ao alterar senha', 'danger', 'Senha');
+    } finally {
+      setBtnLoading(b => ({ ...b, pw: false }));
     }
   }
 
@@ -595,7 +658,7 @@ export default function App() {
         String(d.installments || 1),
         String(d.dueDay || '—'),
         statusLabel[d.status] || d.status,
-        `${d.interestRate || 0}%`,
+        rateLabel(d, true),
       ]);
 
       doc.autoTable({
@@ -773,7 +836,7 @@ export default function App() {
         dashRows.push([
           R(d.name || '', rs), R(d.product || '', rs),
           money(d.total || 0, rsR), R(d.installments || 1, rsC),
-          R(d.dueDay || '', rsC), R(`${d.interestRate || 0}%`, rsC),
+          R(d.dueDay || '', rsC), R(rateLabel(d, true), rsC),
           R(statusPT[d.status] || d.status, stStyle),
           R(`${paid}/${tot}`, rsC),
           money(d.total > 0 ? d.total / (d.installments || 1) : 0, rsR),
@@ -823,7 +886,7 @@ export default function App() {
           R(d.name || '', rs), R(d.phone || '', rs), R(d.product || '', rs),
           money(d.total || 0, rsR), R(d.installments || 1, rsC),
           money(d.entrada || 0, rsR), R(d.dueDay || '', rsC),
-          R(`${d.interestRate || 0}%`, rsC),
+          R(rateLabel(d, true), rsC),
           R(statusPT[d.status] || d.status, stStyle),
           R(d.notes || '', rs),
           R(d.createdAt ? new Date(d.createdAt).toLocaleDateString('pt-BR') : '', rsC),
@@ -1436,7 +1499,7 @@ export default function App() {
                           <div className="debt-mobile-card-mid">
                             <div>
                               <div className="debt-mobile-card-value">R$ {fmt(d.total)}</div>
-                              <div className="debt-mobile-card-inst">{paidN}/{totalN} parcelas · Dia {d.dueDay} · {d.interestRate}%a.m.</div>
+                              <div className="debt-mobile-card-inst">{paidN}/{totalN} parcelas · Dia {d.dueDay} · {isDailyDebt(d) ? rateLabel(d) : `${d.interestRate}%a.m.`}</div>
                             </div>
                             {nextInst && (
                               <div style={{fontSize:12,color:'var(--text-muted)',textAlign:'right'}}>
@@ -1484,7 +1547,7 @@ export default function App() {
                               <div className="progress-bar" style={{marginTop:6,width:80}}><div className="progress-fill" style={{width:`${total>0?(paid/total*100):0}%`}}></div></div>
                             </td>
                             <td>Dia {d.dueDay}</td>
-                            <td><span style={{color:'var(--color-warning)'}}>{d.interestRate}% a.m.</span></td>
+                            <td><span style={{color:'var(--color-warning)'}}>{rateLabel(d)}</span></td>
                             <td><StatusBadge debt={d} today={today} /></td>
                             <td onClick={e => e.stopPropagation()}>
                               <div style={{display:'flex',gap:6}}>
@@ -1533,7 +1596,8 @@ export default function App() {
                     const d    = new Date(inst.dueDate + 'T00:00:00');
                     let cls = '', diffLabel = null;
                     const _ovdRate = parseFloat(debt.interestRate) || 0;
-                    const _ovdVal  = diff < 0 ? parseFloat((inst.value * (1 + _ovdRate/100)).toFixed(2)) : inst.value;
+                    const _dSt     = isDailyDebt(debt) ? dailyStatus(debt, inst, today) : null;
+                    const _ovdVal  = _dSt ? _dSt.owed : diff < 0 ? parseFloat((inst.value * (1 + _ovdRate/100)).toFixed(2)) : inst.value;
                     if (diff < 0)        { cls = 'row-overdue'; diffLabel = <span style={{color:'var(--color-danger)',fontSize:11}}>{Math.abs(diff)} dia(s) atrasado</span>; }
                     else if (diff === 0) { cls = 'row-today';   diffLabel = <span style={{color:'var(--color-danger)',fontSize:11,fontWeight:700}}>⚡ Vence hoje</span>; }
                     else if (diff <= 5)  { cls = 'row-warning'; diffLabel = <span style={{color:'var(--color-warning)',fontSize:11}}>Em {diff} dia(s)</span>; }
@@ -1556,7 +1620,10 @@ export default function App() {
                           <div style={{display:'flex',alignItems:'center',gap:12}}>
                             <div style={{textAlign:'right'}}>
                               <div style={{fontSize:18,fontWeight:700}} className="currency" style={{color: diff < 0 ? 'var(--color-danger)' : undefined}}>R$ {fmt(_ovdVal)}</div>
-                              {diff < 0 && <div style={{fontSize:11,color:'var(--color-danger)'}}>+{_ovdRate}% juros</div>}
+                              {diff < 0 && (_dSt
+                                ? <div style={{fontSize:11,color:'var(--color-danger)'}}>+R$ {fmt(_dSt.juros)} ({_dSt.days}d × R$ {fmt(_dSt.fee)})</div>
+                                : <div style={{fontSize:11,color:'var(--color-danger)'}}>+{_ovdRate}% juros</div>)}
+                              {_dSt && _dSt.already > 0 && <div style={{fontSize:11,color:'#f5a623'}}>já pago R$ {fmt(_dSt.already)}</div>}
                               {diff >= 0 && inst.isPenalty && <div style={{fontSize:11,color:'var(--color-warning)'}}>+{inst.penaltyRate}% juros</div>}
                             </div>
                             <div style={{display:'flex',gap:8}} onClick={e => e.stopPropagation()}>
@@ -1628,6 +1695,9 @@ export default function App() {
                   const implicitInt = explicitInt === 0 && !i.isPenalty && paid > orig + 0.009
                     ? parseFloat((paid - orig).toFixed(2)) : 0;
                   totalInterest += explicitInt + implicitInt + (i.carriedInterest || 0);
+                } else if ((i.partialPaid || 0) > 0 && !['paid','partial','skipped'].includes(i.status)) {
+                  // Modo juros por dia: pagamento parcial em parcela ainda aberta
+                  totalReceived += i.partialPaid;
                 }
               });
             });
@@ -1770,6 +1840,8 @@ export default function App() {
                                   const ii = ei===0 && !i.isPenalty && paid > orig+0.009
                                     ? parseFloat((paid-orig).toFixed(2)) : 0;
                                   intr += ei + ii + (i.carriedInterest||0);
+                                } else if ((i.partialPaid||0) > 0 && !['paid','partial','skipped'].includes(i.status)) {
+                                  recv += i.partialPaid;
                                 }
                               });
                               const prodMargin = (d.total||0) - (d.cost||0);
@@ -1892,6 +1964,30 @@ export default function App() {
                 </div>
               </div>}
 
+              {/* Alterar senha */}
+              {meRole !== 'master' && (
+              <div className="settings-card">
+                <div className="settings-card-title">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{width:16,height:16}}><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+                  Alterar Senha
+                </div>
+                <div className="settings-card-subtitle">Informe a senha atual e digite a nova senha duas vezes</div>
+                <div className="form-grid">
+                  {[['current','Senha atual'],['next','Nova senha'],['confirm','Confirmar nova senha']].map(([k,l]) => (
+                    <div className="form-group" key={k}>
+                      <label className="form-label">{l}</label>
+                      <input className={`form-control${k==='confirm' && pwForm.confirm && pwForm.confirm !== pwForm.next ? ' input-error' : ''}`} type="password" autoComplete={k==='current'?'current-password':'new-password'}
+                        value={pwForm[k]} onChange={e => setPwForm(f => ({...f, [k]: e.target.value}))} />
+                      {k==='confirm' && pwForm.confirm && pwForm.confirm !== pwForm.next && <span className="form-hint" style={{color:'var(--color-danger)'}}>As senhas não conferem</span>}
+                    </div>
+                  ))}
+                </div>
+                <button className="btn btn-primary" onClick={changePassword} disabled={btnLoading.pw} aria-busy={!!btnLoading.pw}>
+                  {btnLoading.pw ? <><span className="spinner" style={{width:14,height:14,borderWidth:2,marginRight:6}}></span>Salvando...</> : 'Salvar Nova Senha'}
+                </button>
+              </div>
+              )}
+
               {/* Dados */}
               <div className="settings-card">
                 <div className="settings-card-title">
@@ -1953,7 +2049,7 @@ export default function App() {
       {/* ── SIDE PANEL: Detalhe da Dívida ─────────────────────── */}
       <div className={`side-panel-backdrop${sideDebt?' open':''}`} onClick={e => { if (e.target === e.currentTarget) setSideDebt(null); }}>
         <div className="side-panel">
-          {sideDebt && <DebtPanel debt={sideDebt} today={today} onClose={() => setSideDebt(null)} onEdit={d => { setSideDebt(null); setTimeout(()=>openEditDebt(d),300); }} onPay={openPayModal} onSkip={confirmSkipPayment} onDelete={d => { setSideDebt(null); setDelDebt(d); setDelModal(true); }} onWhatsApp={sendWhatsApp} onAddInst={d => { setAddInstDebt(d); setAddInstForm({ value: '', type: 'principal', dueDate: today, alreadyPaid: false, paidDate: '' }); setAddInstModal(true); }} onAddCost={d => { setCostDebt(d); setCostValue(d.cost > 0 ? String(d.cost) : ''); setCostModal(true); }} />}
+          {sideDebt && <DebtPanel debt={sideDebt} today={today} onClose={() => setSideDebt(null)} onEdit={d => { setSideDebt(null); setTimeout(()=>openEditDebt(d),300); }} onPay={openPayModal} onSkip={confirmSkipPayment} onDelete={d => { setSideDebt(null); setDelDebt(d); setDelModal(true); }} onWhatsApp={sendWhatsApp} onAddInst={d => { setAddInstDebt(d); setAddInstForm({ value: '', type: 'principal', dueDate: today, alreadyPaid: false, paidDate: '' }); setAddInstModal(true); }} onAddCost={d => { setCostDebt(d); setCostValue(d.cost > 0 ? String(d.cost) : ''); setCostModal(true); }} onForgive={confirmForgive} />}
         </div>
       </div>
 
@@ -2089,10 +2185,21 @@ export default function App() {
               <span className="form-hint">Dia do mês para lembrete de cobrança (1–28)</span>
             </div>
           )}
+          {(editId ? isDailyDebt(debts.find(d => d.id === editId)) : interestMode === 'daily') ? (
+          <div className="form-group" style={editId?{opacity:.5,pointerEvents:'none'}:{}}>
+            <label className="form-label">Juros por Atraso (R$ por dia)</label>
+            <div className="input-prefix-wrapper">
+              <span className="input-prefix">R$</span>
+              <input className="form-control" type="number" min="0" step="0.01" placeholder="Ex: 50,00" value={debtForm.dailyFee??''} disabled={!!editId} onChange={e=>setDebtForm(f=>({...f,dailyFee:e.target.value}))} />
+            </div>
+            <span className="form-hint">Somado a cada dia de atraso, a partir do dia seguinte ao vencimento</span>
+          </div>
+          ) : (
           <div className="form-group" style={editId?{opacity:.5,pointerEvents:'none'}:{}}>
             <label className="form-label">Juros por Atraso (%/mês)</label>
             <input className="form-control" type="number" min="0" max="100" step="0.1" value={debtForm.interestRate??10} disabled={!!editId} onChange={e=>setDebtForm(f=>({...f,interestRate:e.target.value}))} />
           </div>
+          )}
           {!editId && (
             <div className="form-group">
               <label className="form-label">Data de Início</label>
@@ -2119,7 +2226,10 @@ export default function App() {
       {/* ── MODAL: Pagamento ─────────────────────────────────────── */}
       <Modal open={payModal} onClose={() => { setPayModal(false); setPayStep('enter'); }} title={payStep==='preview' ? 'Confirmar Pagamento Parcial' : 'Registrar Pagamento'} subtitle={payStep==='preview' ? 'Revise os valores antes de confirmar' : 'Confirme o pagamento da parcela'} maxWidth={420}>
         {payInfo.inst && payStep === 'enter' && <>
-          {[['Devedor',payInfo.debt?.name],['Parcela',`${payInfo.inst.number}/${payInfo.debt?.installments}${payInfo.inst.isPenalty?' (c/ juros)':''}`],['Valor Base',`R$ ${fmt(payInfo.inst.value)}`],['Vencimento',fmtDate(payInfo.inst.dueDate)]].map(([l,v]) => (
+          {[['Devedor',payInfo.debt?.name],['Parcela',`${payInfo.inst.number}/${payInfo.debt?.installments}${payInfo.inst.isPenalty?' (c/ juros)':''}`],['Valor Base',`R$ ${fmt(payInfo.inst.value)}`],['Vencimento',fmtDate(payInfo.inst.dueDate)],
+            ...(payInfo.daily ? [['Atraso', `${payInfo.dailyDays} dia(s) × R$ ${fmt(payInfo.dailyFee)}`]] : []),
+            ...(payInfo.daily && payInfo.already > 0 ? [['Já pago', `R$ ${fmt(payInfo.already)}`]] : []),
+          ].map(([l,v]) => (
             <div className="stat-row" key={l}><span className="stat-row-label">{l}</span><span className="stat-row-value currency">{v}</span></div>
           ))}
           {/* ── Juros personalizados ─────────────────────────────────────── */}
@@ -2166,7 +2276,12 @@ export default function App() {
                         ✓
                       </button>
                     </div>
-                    {_rate>0 && _autoJ>0 && (
+                    {payInfo.daily && (
+                      <div style={{fontSize:11,color:'var(--text-muted)',marginTop:6}}>
+                        Calculado ({payInfo.dailyDays} dia(s) × R$ {fmt(payInfo.dailyFee)}): R$ {fmt(dailyStatus(payInfo.debt, payInfo.inst, payInfo.date).juros)}
+                      </div>
+                    )}
+                    {!payInfo.daily && _rate>0 && _autoJ>0 && (
                       <div style={{fontSize:11,color:'var(--text-muted)',marginTop:6}}>
                         Sugerido ({_rate}% a.m.): R$ {Number(_autoJ).toLocaleString('pt-BR',{minimumFractionDigits:2})}
                       </div>
@@ -2183,7 +2298,9 @@ export default function App() {
             const _pending   = payInfo.debt?.installmentList?.filter((p,j) => j > payInfo.idx && !['paid','partial','skipped'].includes(p.status)) || [];
             const _isLast    = _pending.length === 0;
             const _isZero    = _hasPay && _payAmt <= 0;
-            const _blockLast = _isLast && _hasPay && _payAmt > 0 && _payAmt < _dueVal - 0.009;
+            const _blockLast = !payInfo.daily && _isLast && _hasPay && _payAmt > 0 && _payAmt < _dueVal - 0.009;
+            const _dOwed     = payInfo.daily ? parseFloat(((parseFloat(payInfo.baseValue)||0) + (parseFloat(payInfo.juros)||0)).toFixed(2)) : 0;
+            const _dPartial  = payInfo.daily && _hasPay && _payAmt > 0 && _payAmt < _dOwed - 0.009;
             return (
               <div className="form-group" style={{marginTop:16}}>
                 <label className="form-label">Valor Pago</label>
@@ -2195,12 +2312,21 @@ export default function App() {
                 </div>
                 {_isZero    && <span className="form-hint" style={{color:'var(--color-danger)'}}>Informe um valor maior que zero.</span>}
                 {_blockLast && <span className="form-hint" style={{color:'var(--color-danger)'}}>Última parcela deve ser paga integralmente (R$ {fmt(_dueVal)}).</span>}
+                {_dPartial  && <span className="form-hint" style={{color:'var(--color-warning)'}}>Pagamento parcial: faltarão R$ {fmt(_dOwed - _payAmt)} e a parcela continua aberta somando R$ {fmt(payInfo.dailyFee)}/dia.</span>}
               </div>
             );
           })()}
           <div className="form-group">
             <label className="form-label">Data do Pagamento</label>
-            <input className="form-control" type="date" value={payInfo.date} onChange={e=>setPayInfo(p=>({...p,date:e.target.value}))} />
+            <input className="form-control" type="date" value={payInfo.date} onChange={e=>{
+              const date = e.target.value;
+              setPayInfo(p => {
+                if (!p.daily || !date) return {...p, date};
+                // Modo juros por dia: recalcula os juros para a data escolhida
+                const st = dailyStatus(p.debt, p.inst, date);
+                return {...p, date, juros: st.juros, dailyDays: st.days, payAmount: Math.max(0, parseFloat(((parseFloat(p.baseValue)||0) + st.juros).toFixed(2)))};
+              });
+            }} />
           </div>
         </>}
         {payInfo.inst && payStep === 'preview' && (() => {
@@ -2247,14 +2373,17 @@ export default function App() {
                   const _dv   = parseFloat(payInfo.inst?.value) || 0;
                   const _pa   = parseFloat(payInfo.payAmount)   || 0;
                   const _pend = payInfo.debt?.installmentList?.filter((p,j)=>j>payInfo.idx&&!['paid','partial','skipped'].includes(p.status))||[];
-                  const _bad  = _pa <= 0 || (_pend.length === 0 && _pa < _dv - 0.009);
-                  return (
+                  const _bad  = _pa <= 0 || (!payInfo.daily && _pend.length === 0 && _pa < _dv - 0.009);
+                  return (<>
+                    {payInfo.daily && payInfo.already > 0 && (
+                      <button className="btn btn-warning" onClick={() => confirmForgive(payInfo.debt, payInfo.inst, payInfo.idx)} disabled={btnLoading.pay}>Ignorar restante</button>
+                    )}
                     <button className="btn btn-accent" onClick={handlePaySubmit} disabled={btnLoading.pay || _bad} aria-busy={!!btnLoading.pay}>
                       {btnLoading.pay
                         ? <><span className="spinner" style={{width:14,height:14,borderWidth:2,marginRight:6}}></span>Processando...</>
                         : <><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12"/></svg>Confirmar Pagamento</>}
                     </button>
-                  );
+                  </>);
                 })()}
               </>}
         </div>
@@ -2345,7 +2474,7 @@ export default function App() {
               const diff = diffDays(today, inst.dueDate);
               if (diff >= 0) return;
               rows.push({ name: d.name, phone: d.phone, product: d.product,
-                inst: `${inst.number}/${d.installments}`, value: inst.value,
+                inst: `${inst.number}/${d.installments}`, value: isDailyDebt(d) ? dailyStatus(d, inst, today).owed : inst.value,
                 dueDate: inst.dueDate, days: -diff });
             });
           });
@@ -2700,12 +2829,15 @@ function ActivityList({ items }) {
   );
 }
 
-function DebtPanel({ debt, today, onClose, onEdit, onPay, onSkip, onDelete, onWhatsApp, onAddInst, onAddCost }) {
+function DebtPanel({ debt, today, onClose, onEdit, onPay, onSkip, onDelete, onWhatsApp, onAddInst, onAddCost, onForgive }) {
 
+  const isDaily  = isDailyDebt(debt);
   const paid     = debt.installmentList?.filter(i=>['paid','partial','skipped'].includes(i.status)).length||0;
   const total    = debt.installmentList?.length||0;
-  const paidAmt  = debt.installmentList?.filter(i=>(i.status==='paid'||i.status==='partial')&&!i.creditPaid).reduce((s,i)=>s+(i.paidAmount??i.value),0)||0;
-  const openAmt  = debt.installmentList?.filter(i=>!['paid','partial','skipped'].includes(i.status)).reduce((s,i)=>s+i.value,0)||0;
+  // partialPaid só existe no modo juros por dia (pagamentos em parcela ainda aberta)
+  const paidAmt  = (debt.installmentList?.filter(i=>(i.status==='paid'||i.status==='partial')&&!i.creditPaid).reduce((s,i)=>s+(i.paidAmount??i.value),0)||0)
+                 + (debt.installmentList?.filter(i=>!['paid','partial','skipped'].includes(i.status)).reduce((s,i)=>s+(i.partialPaid||0),0)||0);
+  const openAmt  = debt.installmentList?.filter(i=>!['paid','partial','skipped'].includes(i.status)).reduce((s,i)=>s+i.value-(i.partialPaid||0),0)||0;
   const progress = total>0?(paid/total*100):0;
 
   function fmt(v) { return Number(v||0).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2}); }
@@ -2782,8 +2914,8 @@ function DebtPanel({ debt, today, onClose, onEdit, onPay, onSkip, onDelete, onWh
               <div style={{fontWeight:700,fontSize:15}}>{paid}/{total} pagas</div>
             </div>
             <div style={{background:'var(--bg-elevated)',borderRadius:'var(--radius-md)',padding:'10px 12px'}}>
-              <div style={{fontSize:11,color:'var(--text-muted)',marginBottom:2}}>Juros a.m.</div>
-              <div style={{fontWeight:700,fontSize:15}}>{debt.interestRate}%</div>
+              <div style={{fontSize:11,color:'var(--text-muted)',marginBottom:2}}>{isDaily ? 'Juros por dia' : 'Juros a.m.'}</div>
+              <div style={{fontWeight:700,fontSize:15}}>{isDaily ? `R$ ${fmt(debt.dailyFee)}` : `${debt.interestRate}%`}</div>
             </div>
             <div style={{background:'var(--bg-elevated)',borderRadius:'var(--radius-md)',padding:'10px 12px'}}>
               <div style={{fontSize:11,color:'var(--text-muted)',marginBottom:2}}>Dia de venc.</div>
@@ -2820,7 +2952,7 @@ function DebtPanel({ debt, today, onClose, onEdit, onPay, onSkip, onDelete, onWh
           {firstPending && (() => {
             const fpIdx    = debt.installmentList?.indexOf(firstPending);
             const isLastFP = !debt.installmentList?.find((p,j) => j > fpIdx && !['paid','partial','skipped'].includes(p.status));
-            return !isLastFP ? (
+            return (!isLastFP && !isDaily) ? (
               <button className="btn btn-danger btn-sm" onClick={() => onSkip(debt, firstPending, fpIdx)} style={{flex:1,textAlign:'center',whiteSpace:'nowrap',overflow:'hidden',textOverflow:'ellipsis'}}>
                 Não Pagou
               </button>
@@ -2918,7 +3050,21 @@ function DebtPanel({ debt, today, onClose, onEdit, onPay, onSkip, onDelete, onWh
                       </div>
                     );
                   })()}
-                  {!isDone && (() => {
+                  {!isDone && isDaily && (() => {
+                    const st = dailyStatus(debt, inst, today);
+                    return (
+                      <div style={{fontSize:11}}>
+                        {st.days > 0
+                          ? <><span style={{color:'var(--color-danger)',fontWeight:700}}>⚠ ATRASADO {st.days} dia(s)</span><span style={{color:'var(--text-muted)'}}> · Venceu {fmtD(inst.dueDate)}</span></>
+                          : <span style={{color:'var(--text-muted)'}}>Vence: {fmtD(inst.dueDate)}</span>}
+                        <br/>
+                        <span style={{color: st.days > 0 ? 'var(--color-danger)' : 'var(--text-primary)',fontWeight:600}}>R$ {fmt(st.owed)}</span>
+                        <span style={{color:'var(--text-muted)',fontSize:10}}> (R$ {fmt(inst.value)}{st.juros > 0 ? ` + R$ ${fmt(st.juros)} juros` : ''}{st.already > 0 ? ` − R$ ${fmt(st.already)} pago` : ''})</span>
+                      </div>
+                    );
+                  })()}
+                  {isPaid && inst.forgiven && <div style={{fontSize:10,color:'var(--text-muted)'}}>restante ignorado</div>}
+                  {!isDone && !isDaily && (() => {
                     const _isOvd = today > inst.dueDate;
                     const _rate  = parseFloat(debt.interestRate) || 0;
                     const _ovdV  = parseFloat((inst.value * (1 + _rate/100)).toFixed(2));
@@ -2943,9 +3089,13 @@ function DebtPanel({ debt, today, onClose, onEdit, onPay, onSkip, onDelete, onWh
                         onClick={() => onPay(debt, inst, idx)}>
                         Pagar
                       </button>
-                      {!_isLastI && (
+                      {!_isLastI && !isDaily && (
                         <button className="btn btn-danger btn-sm" style={{fontSize:11,padding:'4px 8px',minHeight:'unset'}}
                           onClick={() => onSkip(debt, inst, idx)}>Não Pagou</button>
+                      )}
+                      {isDaily && (inst.partialPaid||0) > 0 && (
+                        <button className="btn btn-warning btn-sm" style={{fontSize:11,padding:'4px 8px',minHeight:'unset'}}
+                          onClick={() => onForgive(debt, inst, idx)}>Ignorar restante</button>
                       )}
                     </div>
                   );

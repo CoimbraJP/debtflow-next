@@ -8,7 +8,7 @@ export default function AdminPage() {
   const [tenants, setTenants]   = useState([]);
   const [loading, setLoading]   = useState(true);
   const [modal, setModal]       = useState(null); // null | 'create' | { edit: tenant } | { del: tenant }
-  const [form, setForm]         = useState({ tenant: '', name: '', password: '' });
+  const [form, setForm]         = useState({ tenant: '', name: '', password: '', interestMode: 'percent' });
   const [saving, setSaving]     = useState(false);
   const [error, setError]       = useState('');
   const [toast, setToast]       = useState('');
@@ -27,13 +27,13 @@ export default function AdminPage() {
   useEffect(() => { load(); }, [load]);
 
   function openCreate() {
-    setForm({ tenant: '', name: '', password: '' });
+    setForm({ tenant: '', name: '', password: '', interestMode: 'percent' });
     setError('');
     setModal('create');
   }
 
   function openEdit(t) {
-    setForm({ tenant: t.tenant, name: t.name, password: '' });
+    setForm({ tenant: t.tenant, name: t.name, password: '', interestMode: t.interestMode || 'percent' });
     setError('');
     setModal({ edit: t });
   }
@@ -51,13 +51,13 @@ export default function AdminPage() {
       const res = await fetch('/api/admin/tenants', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ tenant: form.tenant, name: form.name, password: form.password }),
+        body: JSON.stringify({ tenant: form.tenant, name: form.name, password: form.password, interestMode: form.interestMode }),
       });
       const data = await res.json();
       if (!res.ok) { setError(data.error || 'Erro ao criar'); setSaving(false); return; }
       showToast(`Tenant "${form.name}" criado!`);
     } else {
-      const body = { name: form.name };
+      const body = { name: form.name, interestMode: form.interestMode };
       if (form.password.trim()) body.password = form.password;
       const res = await fetch(`/api/admin/tenants/${modal.edit._id}`, {
         method: 'PUT',
@@ -175,6 +175,7 @@ export default function AdminPage() {
                     <div style={{ fontWeight: 600, fontSize: 15 }}>{t.name}</div>
                     <div style={{ fontSize: 12, color: 'var(--text-muted)', fontFamily: 'monospace' }}>
                       slug: <strong>{t.tenant}</strong> · criado em {fmtDate(t.createdAt)}
+                      {t.interestMode === 'daily' && <span style={{ marginLeft: 6, color: '#f5a623', fontWeight: 700 }}>· juros R$/dia</span>}
                     </div>
                   </div>
                 </div>
@@ -226,10 +227,32 @@ export default function AdminPage() {
                 <input className="form-control" placeholder="ex: João, Clínica Central"
                   value={form.name} onChange={e => setForm(f => ({ ...f, name: e.target.value }))} />
               </div>
+              {modal?.edit && (
+                <div className="form-group">
+                  <label className="form-label">Senha Atual</label>
+                  <input className="form-control" type="text" readOnly
+                    value={modal.edit.password || ''}
+                    placeholder="Ainda não disponível"
+                    style={{ fontFamily: 'monospace', opacity: modal.edit.password ? 1 : 0.6 }} />
+                  {!modal.edit.password && (
+                    <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 4 }}>
+                      Senha criada antes desta versão: aparece aqui depois do próximo login do usuário, ou ao definir uma nova abaixo.
+                    </div>
+                  )}
+                </div>
+              )}
               <div className="form-group">
                 <label className="form-label">{modal === 'create' ? 'Senha' : 'Nova Senha (deixe em branco para manter)'}</label>
-                <input className="form-control" type="password" placeholder="••••••••"
+                <input className="form-control" type="text" placeholder={modal === 'create' ? 'Senha de acesso' : 'Digite a nova senha'} autoComplete="off"
                   value={form.password} onChange={e => setForm(f => ({ ...f, password: e.target.value }))} />
+              </div>
+              <div className="form-group">
+                <label className="form-label">Tipo de Juros por Atraso</label>
+                <select className="form-control" value={form.interestMode} onChange={e => setForm(f => ({ ...f, interestMode: e.target.value }))}>
+                  <option value="percent">Percentual ao mês (padrão)</option>
+                  <option value="daily">Valor fixo por dia (R$/dia)</option>
+                </select>
+                <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 4 }}>Vale para as novas dívidas. As já cadastradas mantêm o tipo com que foram criadas.</div>
               </div>
               {error && <div style={{ background: 'rgba(255,71,87,0.1)', border: '1px solid rgba(255,71,87,0.25)', borderRadius: 8, padding: '10px 14px', fontSize: 13, color: 'var(--color-danger)', marginBottom: 4 }}>{error}</div>}
             </div>

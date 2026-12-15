@@ -12,6 +12,9 @@ export async function POST(request, { params }) {
 
   const debt = await Debt.findOne({ _id: id, tenant });
   if (!debt) return NextResponse.json({ error: 'Dívida não encontrada' }, { status: 404 });
+  if (debt.interestMode === 'daily') {
+    return NextResponse.json({ error: 'No modo juros por dia a parcela acumula sozinha' }, { status: 400 });
+  }
 
   const i = parseInt(idx);
   if (i < 0 || i >= debt.installmentList.length) {
